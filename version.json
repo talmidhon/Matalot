@@ -1,15 +1,19 @@
 {
-  "latest_version": "1.0.0",
-  "download_url": "https://github.com/talmidhon/Matalot/releases/download/v1.0.0/Matalot_Setup.exe",
-  "sha256": "BE489355524715B5B1FE694E63189E5F1ECB81DABBFBDBA61662FEE2DC3A6224",
+  "latest_version": "1.1.0",
+  "download_url": "https://github.com/talmidhon/Matalot/releases/download/v1.1.0/Matalot_Setup.exe",
+  "sha256": "ECA37BEC71CDB5B42D1E34FF76436E716D081FD5FE5878A9D1F01DE60A2B64DD",
   "message": "",
   "title": "",
-  "whats_new": "הגרסה הראשונה\nמטלות עם הערות, פרויקטים ורשימות חוזרות\nהערה כללית וקישורים לקבצים ולתיקיות בכל פרויקט\nארכיון למטלות שהושלמו\nנעילת פרויקט בסיסמה וב-Windows Hello, עם הצפנה\nגיבוי ושחזור, וקיצורי מקשים",
+  "whats_new": "צירוף קישורים לפרויקט: אתר, או קישור שפותח תוכנה\nאייקון לכל קישור, של האתר או של התוכנה\nהערה על כל קישור, בלחיצה ימנית",
   "button_text": "",
   "button_url": "",
   "is_critical": false,
   "rules": [],
   "history": [
+    {
+      "version": "1.1.0",
+      "text": "צירוף קישורים לפרויקט: אתר, או קישור שפותח תוכנה\nאייקון לכל קישור, של האתר או של התוכנה\nהערה על כל קישור, בלחיצה ימנית"
+    },
     {
       "version": "1.0.0",
       "text": "הגרסה הראשונה\nמטלות עם הערות, פרויקטים ורשימות חוזרות\nהערה כללית וקישורים לקבצים ולתיקיות בכל פרויקט\nארכיון למטלות שהושלמו\nנעילת פרויקט בסיסמה וב-Windows Hello, עם הצפנה\nגיבוי ושחזור, וקיצורי מקשים"

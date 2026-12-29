@@ -8,11 +8,15 @@ namespace Matalot;
 /// <summary>מטלה אחת. מה שלא נשמר בקובץ משמש רק את המסך.</summary>
 public sealed partial class TaskItem : INotifyPropertyChanged
 {
-    private string _title = "", _note = "";
+    private string _title = "", _note = "", _tag = "";
     private bool _done;
 
+    /// <summary>לזיהוי המטלה בשינוי שמגיע מבחוץ.</summary>
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Title { get => _title; set { _title = value ?? ""; Changed(); } }
     public string Note { get => _note; set { _note = value ?? ""; Changed(); } }
+    /// <summary>ריק: בלי תגית.</summary>
+    public string Tag { get => _tag; set { _tag = value ?? ""; Changed(); } }
     public bool Done { get => _done; set { _done = value; Changed(); } }
     public DateTimeOffset? DoneAt { get; set; }
     /// <summary>null: לא שייכת לפרויקט.</summary>
@@ -22,6 +26,7 @@ public sealed partial class TaskItem : INotifyPropertyChanged
     [JsonIgnore] public string Detail => Where.Length > 0 ? Where : Note.Split('\r', '\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
     [JsonIgnore] public string Where { get; set; } = "";
     [JsonIgnore] public Visibility DetailPart => Detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    [JsonIgnore] public Visibility TagPart => Tag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     [JsonIgnore] public TextDecorations Lines => Done ? TextDecorations.Strikethrough : TextDecorations.None;
     [JsonIgnore] public double Fade => Done ? 0.55 : 1;
 
@@ -41,6 +46,10 @@ public sealed class Project
     public List<string> Links { get; set; } = [];
     /// <summary>ההערה של כל קישור שיש לו, לפי הקישור.</summary>
     public Dictionary<string, string> LinkNotes { get; set; } = [];
+    /// <summary>null: האייקון הרגיל. ראו ProjectIcons.</summary>
+    public string? Icon { get; set; }
+    /// <summary>תמונה שמוצגת ליד ההערה. נשמר רק המיקום.</summary>
+    public string? Picture { get; set; }
     public LockInfo? Lock { get; set; }
 
     /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>

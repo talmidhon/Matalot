@@ -7,30 +7,37 @@
     </Grid.KeyboardAccelerators>
 
     <Grid RowSpacing="12">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <ComboBox x:Name="FilterBox" MinWidth="220" DisplayMemberPath="Name" AutomationProperties.Name="{kit:Word Key=archive.filter}" SelectionChanged="Filter_SelectionChanged" Visibility="Collapsed"/>
       <!-- ההערה הכללית של הפרויקט, תמיד בראש הדף. קבצים מצרפים מהמהדק או בגרירה, ומוסרים באיקס -->
       <StackPanel x:Name="ProjectCard" Spacing="8" AllowDrop="True" Background="Transparent" DragOver="Links_DragOver" Drop="Links_Drop" Visibility="Collapsed">
         <Grid ColumnSpacing="8">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBox x:Name="ProjectNoteBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=project.note}" AutomationProperties.Name="{kit:Word Key=project.note}" TextChanged="ProjectNote_TextChanged"/>
-          <Button x:Name="AttachButton" Grid.Column="1" Style="{StaticResource IconButtonStyle}" VerticalAlignment="Top" Click="Attach_Click" ToolTipService.ToolTip="{kit:Word Key=link.add}" AutomationProperties.Name="{kit:Word Key=link.add}"><FontIcon Glyph="&#xE723;" FontSize="16"/></Button>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <!-- תמונה של הפרויקט. לחיצה פותחת אותה בגודל מלא -->
+          <Button x:Name="PictureButton" Padding="0" VerticalAlignment="Top" CornerRadius="4" Click="Picture_Click" ContextRequested="Picture_Menu" AutomationProperties.Name="{kit:Word Key=picture}" Visibility="Collapsed">
+            <Image x:Name="PictureImage" Height="96" MaxWidth="170" Stretch="Uniform"/>
+          </Button>
+          <TextBox x:Name="ProjectNoteBox" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=project.note}" AutomationProperties.Name="{kit:Word Key=project.note}" TextChanged="ProjectNote_TextChanged"/>
+          <Button x:Name="AttachButton" Grid.Column="2" Style="{StaticResource IconButtonStyle}" VerticalAlignment="Top" Click="Attach_Click" ToolTipService.ToolTip="{kit:Word Key=link.add}" AutomationProperties.Name="{kit:Word Key=link.add}"><FontIcon Glyph="&#xE723;" FontSize="16"/></Button>
         </Grid>
-        <ScrollViewer x:Name="LinksScroll" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" Visibility="Collapsed"><StackPanel x:Name="LinkRows" Orientation="Horizontal" Spacing="8"/></ScrollViewer>
+        <!-- קישורים שלא נכנסים בשורה יורדים לשורה הבאה. סדר: גרירה -->
+        <ScrollViewer x:Name="LinksScroll" MaxHeight="134" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><local:WrapRow x:Name="LinkRows" Background="Transparent"/></ScrollViewer>
       </StackPanel>
       <Grid x:Name="AddRow" Grid.Row="1" ColumnSpacing="8">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBox x:Name="NewBox" PlaceholderText="{kit:Word Key=main.new}" AutomationProperties.Name="{kit:Word Key=main.new}" MaxLength="500" KeyDown="NewBox_KeyDown"/>
-        <Button x:Name="AddButton" Grid.Column="1" Style="{StaticResource IconButtonStyle}" Click="Add_Click" ToolTipService.ToolTip="{kit:Word Key=main.add}" AutomationProperties.Name="{kit:Word Key=main.add}"><FontIcon Glyph="&#xE710;" FontSize="16"/></Button>
+        <TextBox x:Name="NewBox" PlaceholderText="{kit:Word Key=main.new}" AutomationProperties.Name="{kit:Word Key=main.new}" MaxLength="500" TextWrapping="Wrap" MaxHeight="116" KeyDown="NewBox_KeyDown"/>
+        <Button x:Name="AddButton" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource IconButtonStyle}" Click="Add_Click" ToolTipService.ToolTip="{kit:Word Key=main.add}" AutomationProperties.Name="{kit:Word Key=main.add}"><FontIcon Glyph="&#xE710;" FontSize="16"/></Button>
       </Grid>
 
+      <!-- סינון לפי תגית. מוצג רק כשברשימה יש תגיות -->
+      <local:WrapRow x:Name="TagRow" Grid.Row="2" Spacing="4" Visibility="Collapsed"/>
+
       <!-- הכרטיס ממלא את הגובה תמיד, ולכן רשימה ריקה ורשימה עם מטלה אחת נראות באותו גודל -->
-      <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="4">
+      <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="4">
         <Grid>
           <ListView x:Name="List" SelectionMode="Single" SelectionChanged="List_SelectionChanged">
-            <ListView.ItemContainerTransitions>
-              <TransitionCollection><AddDeleteThemeTransition/></TransitionCollection>
-            </ListView.ItemContainerTransitions>
+            <!-- בלי האנימציות המובנות: הן מעלימות לרגע את כל השורות. התנועה ב-Refresh -->
+            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
             <ListView.ItemContainerStyle>
               <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -40,12 +47,15 @@
             <ListView.ItemTemplate>
               <DataTemplate x:DataType="local:TaskItem">
                 <Grid ColumnSpacing="12" Background="Transparent" Padding="0,4" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <CheckBox MinWidth="0" Padding="0" VerticalAlignment="Center" IsChecked="{x:Bind Done, Mode=OneWay}" Tag="{x:Bind}" Click="Done_Click" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"/>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Opacity="{x:Bind Fade, Mode=OneWay}">
                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap" TextDecorations="{x:Bind Lines, Mode=OneWay}"/>
                     <TextBlock Text="{x:Bind Detail, Mode=OneWay}" Visibility="{x:Bind DetailPart, Mode=OneWay}" Style="{StaticResource SecondaryCaptionStyle}" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
+                  <Border Grid.Column="2" VerticalAlignment="Center" Padding="8,2" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="{x:Bind Fade, Mode=OneWay}" Visibility="{x:Bind TagPart, Mode=OneWay}">
+                    <TextBlock Text="{x:Bind Tag, Mode=OneWay}" Style="{StaticResource SecondaryCaptionStyle}" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  </Border>
                 </Grid>
               </DataTemplate>
             </ListView.ItemTemplate>
@@ -62,10 +72,11 @@
         <Button Style="{StaticResource QuietIconButtonStyle}" HorizontalAlignment="Right" Click="Close_Click" ToolTipService.ToolTip="{kit:Word Key=kit.close}" AutomationProperties.Name="{kit:Word Key=kit.close}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
 
         <Grid x:Name="TaskPanel" Grid.Row="1" RowSpacing="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBox x:Name="TitleBox" TextWrapping="Wrap" MaxLength="500" AutomationProperties.Name="{kit:Word Key=main.title}" TextChanged="Title_TextChanged" LostFocus="Title_LostFocus"/>
           <TextBox x:Name="NoteBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=main.note}" AutomationProperties.Name="{kit:Word Key=main.note}" TextChanged="Note_TextChanged"/>
-          <ComboBox x:Name="ProjectBox" Grid.Row="2" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
+          <AutoSuggestBox x:Name="TagBox" Grid.Row="2" Header="{kit:Word Key=tag}" TextChanged="Tag_TextChanged" GotFocus="Tag_GotFocus" LostFocus="Tag_LostFocus" QuerySubmitted="Tag_QuerySubmitted"/>
+          <ComboBox x:Name="ProjectBox" Grid.Row="3" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
         </Grid>
 
       </Grid>

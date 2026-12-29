@@ -20,6 +20,9 @@ public sealed partial class MainWindow : Window
     // חלון שלא בשימוש חמש דקות נועל את מה שפתוח
     private readonly DispatcherTimer _away = new() { Interval = TimeSpan.FromMinutes(5) };
     private bool _updating;
+    private Inbox? _inbox;
+    // כמה קבצים שמגיעים יחד נקלטים בפעם אחת, ובזמן שחלון פתוח הקליטה מחכה
+    private readonly DispatcherTimer _arrived = new() { Interval = TimeSpan.FromMilliseconds(500) };
     // בזמן גרירה בתפריט הבחירה לא מחליפה דף: שחרור העכבר בוחר את השורה שנגררה
     private bool _moving;
     private object? _chosen;
@@ -60,7 +63,12 @@ public sealed partial class MainWindow : Window
         };
         Nav.SelectedItem = TasksItem;
         if (_library.ReadOnly) Shell.ShowProblem(Say("main.load.failed"));
-        Closed += (_, _) => _library.Flush();
+        Closed += (_, _) =>
+        {
+            _inbox?.Dispose();
+            _library.Flush();
+        };
+        _arrived.Tick += (_, _) => TakeIn();
         _away.Tick += (_, _) =>
         {
             _away.Stop();
@@ -81,6 +89,44 @@ public sealed partial class MainWindow : Window
         Shell.Loaded -= OnLoaded;
         DispatcherQueue.TryEnqueue(() => _page?.FocusNew());
         _ = Shell.CheckUpdateAsync();
+        WatchInbox();
+    }
+
+    // ---- שינויים מבחוץ (ראו Inbox)
+
+    private void WatchInbox()
+    {
+        if (_library.ReadOnly) return;
+        // הזיהוי של מטלות מגרסה קודמת נשמר, כדי שאפשר יהיה לפנות אליהן מבחוץ
+        if (_library.Board.Tasks.Count > 0) _library.Save();
+        // ההודעה על קובץ חדש מגיעה מתהליכון אחר, ושם אסור לגשת לחלון
+        var queue = DispatcherQueue;
+        try { _inbox = new(() => queue.TryEnqueue(() => _arrived.Start())); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppInfo.Log.Write("תיקיית הקליטה לא נפתחה", ex); }
+        _arrived.Start();
+    }
+
+    private void TakeIn()
+    {
+        if (Shell.Asking || _updating || _moving) return;
+        _arrived.Stop();
+        try
+        {
+            foreach (var file in Inbox.Waiting())
+            {
+                // קובץ שלא נקרא נשאר בצד, ולא נקרא שוב
+                if (TaskStore.Read(file) is not { } incoming) { File.Move(file, file + ".failed", true); continue; }
+                var (added, changed, tasks) = Inbox.Merge(_library.Board, incoming);
+                foreach (var project in added) AddToMenu(project);
+                foreach (var project in changed) ShowIcon(project);
+                if (Nav.SelectedItem is NavigationViewItem { Tag: Project shown } && changed.Contains(shown)) _page?.RefreshProject();
+                if (tasks.Count > 0) _page?.TakeIn(tasks);
+                // נמחק רק אחרי שמה שבו נשמר
+                if (added.Count + changed.Count + tasks.Count > 0 && !_library.Save()) return;
+                File.Delete(file);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppInfo.Log.Write($"קליטת שינויים נכשלה: {ex.GetType().Name}"); }
     }
 
     // ---- דפים
@@ -168,7 +214,7 @@ public sealed partial class MainWindow : Window
             if (wrap is null) Shell.ShowProblem(Say("lock.hello.off"));
         }
         _library.SetLock(project, salt, key, wrap);
-        ShowLockIcon(project);
+        ShowIcon(project);
         if (ReferenceEquals(Nav.SelectedItem, ItemOf(project))) ShowTasks(project.Name, project);
         else _library.LockOpen();
     }
@@ -235,13 +281,15 @@ public sealed partial class MainWindow : Window
             return;
         }
         _library.RemoveLock(project);
-        ShowLockIcon(project);
+        ShowIcon(project);
         if (ReferenceEquals(Nav.SelectedItem, ItemOf(project))) ShowTasks(project.Name, project);
     }
 
     private static string Glyph(Project project) => project.Lock is not null ? "\uE72E" : project.Recurring ? "\uE8EE" : "\uE8B7";
 
-    private void ShowLockIcon(Project project) => ItemOf(project).Icon = new FontIcon { Glyph = Glyph(project) };
+    private void ShowIcon(Project project) => ItemOf(project).Icon = IconOf(project);
+
+    private static IconElement IconOf(Project project) => ProjectIcons.Show(project.Icon, Glyph(project));
 
     private void ShowArchive()
     {
@@ -325,7 +373,7 @@ public sealed partial class MainWindow : Window
 
     private NavigationViewItem AddToMenu(Project project)
     {
-        var item = new NavigationViewItem { Content = project.Name, Tag = project, Icon = new FontIcon { Glyph = Glyph(project) } };
+        var item = new NavigationViewItem { Content = project.Name, Tag = project, Icon = IconOf(project) };
         // לפי מה שהשורה מציגה כרגע, כי שינוי סדר מחליף תוכן בין שורות
         item.ContextRequested += (sender, args) => { args.Handled = true; if (item.Tag is Project shown) ProjectMenu(shown).ShowAt(item); };
         // סדר הפרויקטים משתנה בגרירה
@@ -338,11 +386,49 @@ public sealed partial class MainWindow : Window
     private MenuFlyout ProjectMenu(Project project)
     {
         var menu = Menus.New();
+        menu.Add("icon", !_library.ReadOnly, () => _ = ChooseIconAsync(project));
         if (project.Lock is null) menu.Add("lock.set", !_library.ReadOnly, () => _ = SetLockAsync(project));
         else menu.Add("lock.remove", !_library.ReadOnly, () => _ = RemoveLockAsync(project));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Add(project.Recurring ? "list.delete" : "project.delete", !_library.ReadOnly, () => _ = DeleteProjectAsync(project));
         return menu;
+    }
+
+    /// <summary>סמל מהרשימה, קובץ (תמונה, ico או תוכנה), או חזרה לרגיל.</summary>
+    private async Task ChooseIconAsync(Project project)
+    {
+        if (Shell.Asking) return;
+        var dialog = Shell.NewDialog(Say("icon"), "", Say("kit.cancel"));
+        var symbols = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, MaximumRowsOrColumns = 8, ItemWidth = 44, ItemHeight = 44 };
+        string? chosen = null;
+        var picked = false;
+        foreach (var glyph in ProjectIcons.Symbols)
+        {
+            var button = new Button { Style = (Style)Application.Current.Resources["QuietIconButtonStyle"], Content = new FontIcon { Glyph = glyph, FontSize = 18 } };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{Say("icon")} {symbols.Children.Count + 1}");
+            button.Click += (_, _) =>
+            {
+                (chosen, picked) = (ProjectIcons.Of(glyph), true);
+                dialog.Hide();
+            };
+            symbols.Children.Add(button);
+        }
+        dialog.Content = symbols;
+        (dialog.PrimaryButtonText, dialog.SecondaryButtonText) = (Say("icon.file"), Say("icon.default"));
+        var answer = await Shell.AskAsync(dialog);
+        if (answer == ContentDialogResult.Primary)
+        {
+            var picker = new FileOpenPicker();
+            foreach (var type in new[] { ".ico", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".exe", ".lnk" }) picker.FileTypeFilter.Add(type);
+            InitializeWithWindow.Initialize(picker, Handle);
+            if (await picker.PickSingleFileAsync() is not { } file) return;
+            if (await ProjectIcons.FromFileAsync(file.Path) is not { } icon) { Shell.ShowProblem(Say("icon.failed")); return; }
+            chosen = icon;
+        }
+        else if (answer != ContentDialogResult.Secondary && !picked) return;
+        project.Icon = chosen;
+        _library.Save();
+        ShowIcon(project);
     }
 
     private void Nav_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
@@ -422,7 +508,7 @@ public sealed partial class MainWindow : Window
         {
             if (ReferenceEquals(rows[i].Tag, ordered[i])) continue;
             (rows[i].Tag, rows[i].Content) = (ordered[i], ordered[i].Name);
-            rows[i].Icon = new FontIcon { Glyph = Glyph(ordered[i]) };
+            rows[i].Icon = IconOf(ordered[i]);
         }
     }
 

@@ -16,6 +16,10 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         _window = new MainWindow();
+#if DEBUG
+        // בצילומי המסך החלון נפתח ברקע, כדי שהקלדה בתוכנה אחרת לא תיכנס אליו
+        if (Environment.GetEnvironmentVariable("KIT_DEMO") == "1") { _window.AppWindow.Show(false); return; }
+#endif
         _window.Activate();
     }
 }

@@ -38,10 +38,10 @@ public sealed class Library
             if (p.Lock is not { } info) return p;
             if (_keys.TryGetValue(p.Id, out var key))
             {
-                var content = new LockedContent { Note = p.Note, Links = p.Links, LinkNotes = p.LinkNotes, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
+                var content = new LockedContent { Note = p.Note, Links = p.Links, LinkNotes = p.LinkNotes, Picture = p.Picture, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
                 (info.Iv, info.Tag, info.Data) = Cipher.Encrypt(key, TaskStore.Pack(content));
             }
-            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Lock = info };
+            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Icon = p.Icon, Lock = info };
         }).ToList();
         return new() { Projects = projects, Tasks = Board.Tasks.Where(t => t.ProjectId is null || !sealedIds.Contains(t.ProjectId)).ToList() };
     }
@@ -61,6 +61,7 @@ public sealed class Library
         if (project.Lock is not { } info || _keys.ContainsKey(project.Id)) return;
         var content = TaskStore.Unpack(Cipher.Decrypt(key, info.Iv, info.Tag, info.Data));
         (project.Note, project.Links, project.LinkNotes) = (content.Note, content.Links, content.LinkNotes ?? []);
+        project.Picture = content.Picture;
         foreach (var task in content.Tasks) task.ProjectId = project.Id;
         Board.Tasks.AddRange(content.Tasks);
         _keys[project.Id] = key;
@@ -77,6 +78,7 @@ public sealed class Library
         {
             Board.Tasks.RemoveAll(t => t.ProjectId == project.Id);
             (project.Note, project.Links, project.LinkNotes) = ("", [], []);
+            project.Picture = null;
             _keys.Remove(project.Id);
         }
         // ביטול פעולה היה מחזיר תוכן נעול בגלוי
@@ -92,15 +94,18 @@ public sealed class Library
         Save();
     }
 
-    public void Save()
+    /// <summary>false: לא נשמר.</summary>
+    public bool Save()
     {
         _later.Stop();
-        if (ReadOnly) return;
+        if (ReadOnly) return false;
         // ביטול פעולה יכול להחזיר מטלה לפרויקט שכבר נמחק, ואז היא לא תופיע בשום מקום
         foreach (var task in Board.Tasks)
             if (task.ProjectId is { } id && Board.Projects.All(p => p.Id != id)) task.ProjectId = null;
-        if (TaskStore.Save(Snapshot())) _shell.Problem.IsOpen = false;
+        var saved = TaskStore.Save(Snapshot());
+        if (saved) _shell.Problem.IsOpen = false;
         else _shell.ShowProblem(Say("main.save.failed"));
+        return saved;
     }
 
     /// <summary>בזמן הקלדה שומרים רק כשעוצרים לרגע.</summary>

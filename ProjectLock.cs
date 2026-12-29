@@ -27,6 +27,7 @@ public sealed class LockedContent
     public string Note { get; set; } = "";
     public List<string> Links { get; set; } = [];
     public Dictionary<string, string> LinkNotes { get; set; } = [];
+    public string? Picture { get; set; }
     public List<TaskItem> Tasks { get; set; } = [];
 }
 

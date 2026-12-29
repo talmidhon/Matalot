@@ -14,7 +14,7 @@ public static class Program
         var name = "Local\\talmidhon.Matalot";
 #if DEBUG
         // עותק בדיקה עם נתונים משלו יכול לרוץ לצד התוכנה המותקנת
-        if (Environment.GetEnvironmentVariable("KIT_TEST_DATA") is { Length: > 0 }) name += ".test";
+        if (Environment.GetEnvironmentVariable("KIT_TEST_DATA") is { Length: > 0 } data) name += ".test." + data.Replace('\\', '/');
 #endif
         using var instance = new Mutex(false, name);
         bool first;

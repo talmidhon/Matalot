@@ -1,0 +1,476 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.FileProperties;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Animation;
+using Windows.System;
+using Windows.UI.ViewManagement;
+
+namespace Matalot.Pages;
+
+public sealed partial class TasksPage : UserControl
+{
+    private readonly Shell _shell;
+    private readonly Library _library;
+    private readonly Project? _project;
+    private readonly nint _window;
+    private readonly bool _archive;
+    private readonly ObservableCollection<TaskItem> _shown = [];
+    private TaskItem? _open;
+    private bool _filling;
+    // בארכיון: null הכול, "" המטלות שבלי פרויקט, ואחרת מזהה הפרויקט
+    private string? _filter;
+
+    public TasksPage(Shell shell, Library library, Project? project, bool archive, nint window)
+    {
+        (_shell, _library, _project, _archive, _window) = (shell, library, project, archive, window);
+        InitializeComponent();
+        List.ItemsSource = _shown;
+        // גרירה משנה את הסדר. בארכיון הסדר לפי זמן ההשלמה
+        if (!archive && !library.ReadOnly)
+        {
+            TaskItem? selected = null;
+            _ = new DragOrder(List, () => (FrameworkElement)List.ItemsPanelRoot, Row, MoveRow)
+            {
+                Started = () => selected = _open,
+                // שחרור העכבר בוחר את השורה שנגררה. הבחירה חוזרת למה שהייתה
+                Ended = () => List.SelectedItem = selected,
+            };
+        }
+        List.ContextRequested += Menu_Requested;
+        AddRow.Visibility = archive ? Visibility.Collapsed : Visibility.Visible;
+        if (library.ReadOnly) Page.IsHitTestVisible = false;
+        if (archive) FillFilter();
+        Refresh();
+        if (project is not null)
+        {
+            _filling = true;
+            ProjectNoteBox.Text = project.Note;
+            _filling = false;
+            ShowLinks();
+            ProjectCard.Visibility = Visibility.Visible;
+        }
+        AddKey(VirtualKey.Enter, VirtualKeyModifiers.Control, task => _ = SetDoneAsync(task, !task.Done));
+    }
+
+    private bool Keeps => _project?.KeepsDone == true;
+
+    public bool Typing => NewBox.Text.Length > 0;
+
+    public void FocusNew() { if (!_archive) NewBox.Focus(FocusState.Programmatic); }
+
+    private IEnumerable<TaskItem> Wanted() => _archive
+        ? Archived(_library.Board).Where(t => _filter is null || (t.ProjectId ?? "") == _filter).OrderByDescending(t => t.DoneAt)
+        : _library.Board.Tasks.Where(t => t.ProjectId == _project?.Id && (Keeps || !t.Done));
+
+    /// <summary>מה שהושלם, חוץ ממה שברשימה חוזרת.</summary>
+    private static IEnumerable<TaskItem> Archived(Board board) =>
+        board.Tasks.Where(t => t.Done && !board.Projects.Any(p => p.KeepsDone && p.Id == t.ProjectId));
+
+    /// <summary>מה שמוצג בארכיון, לריקון.</summary>
+    public IReadOnlyList<TaskItem> Shown => [.. _shown];
+
+    private void FillFilter()
+    {
+        var choices = new List<Project> { new() { Id = "*", Name = Say("archive.all") }, new() { Id = "", Name = Say("app.name") } };
+        choices.AddRange(_library.Board.Projects.Where(p => !p.KeepsDone));
+        FilterBox.ItemsSource = choices;
+        FilterBox.SelectedIndex = 0;
+        FilterBox.Visibility = Visibility.Visible;
+    }
+
+    private void Filter_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (FilterBox.SelectedItem is not Project chosen) return;
+        _filter = chosen.Id == "*" ? null : chosen.Id;
+        Refresh();
+    }
+
+    /// <summary>איפוס רשימה חוזרת: כל הסימונים יורדים.</summary>
+    public void Reset()
+    {
+        var done = Wanted().Where(t => t.Done).ToList();
+        if (done.Count == 0) return;
+        foreach (var task in done) task.Done = false;
+        _library.Remember(() => { foreach (var task in done) task.Done = true; });
+        _library.Save();
+        Refresh();
+    }
+
+    /// <summary>מעדכן רק את מה שהשתנה, ולכן הגלילה והבחירה נשארות והאנימציה נוגעת רק בשורה שזזה.</summary>
+    public void Refresh()
+    {
+        var wanted = Wanted().ToList();
+        foreach (var task in wanted)
+        {
+            var where = _archive ? _library.Board.Projects.FirstOrDefault(p => p.Id == task.ProjectId)?.Name ?? "" : "";
+            if (task.Where != where) { task.Where = where; task.Changed(); }
+        }
+        var selected = _open;
+        _filling = true;
+        for (var i = _shown.Count - 1; i >= 0; i--) if (!wanted.Contains(_shown[i])) _shown.RemoveAt(i);
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            if (i < _shown.Count && _shown[i] == wanted[i]) continue;
+            var at = _shown.IndexOf(wanted[i]);
+            if (at >= 0) _shown.RemoveAt(at);
+            _shown.Insert(i, wanted[i]);
+        }
+        List.SelectedItem = selected is not null && _shown.Contains(selected) ? selected : null;
+        _filling = false;
+        if (List.SelectedItem is null) Open(null);
+        Empty.Text = Say(_archive ? "archive.empty" : "main.empty");
+        Empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ---- הוספה
+
+    private void Add_Click(object sender, RoutedEventArgs args) => Add();
+
+    private void NewBox_KeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Enter) return;
+        args.Handled = true;
+        Add();
+    }
+
+    private void Add()
+    {
+        var title = NewBox.Text.Trim();
+        if (title.Length == 0 || _library.ReadOnly) return;
+        var task = new TaskItem { Title = title, ProjectId = _project?.Id };
+        _library.Board.Tasks.Add(task);
+        _library.Remember(() => _library.Board.Tasks.Remove(task));
+        NewBox.Text = "";
+        _library.Save();
+        Refresh();
+        List.ScrollIntoView(task);
+        NewBox.Focus(FocusState.Programmatic);
+    }
+
+    // ---- סימון ומחיקה
+
+    private async void Done_Click(object sender, RoutedEventArgs args)
+    {
+        var box = (CheckBox)sender;
+        if (box.Tag is TaskItem task && box.IsChecked is bool done) await SetDoneAsync(task, done);
+    }
+
+    private async Task SetDoneAsync(TaskItem task, bool done)
+    {
+        if (task.Done == done || _library.ReadOnly) return;
+        _library.SetDone(task, done);
+        // ברשימה חוזרת ובפרויקט נעול השורה נשארת במקומה
+        if (Keeps) return;
+        // רגע לראות את הסימון, ואז השורה נמוגה ויוצאת, והשאר עולות למקומה
+        await Task.Delay(350);
+        if (task.Done != done) return;
+        var row = List.ContainerFromItem(task) as UIElement;
+        if (row is not null && new UISettings().AnimationsEnabled)
+        {
+            var fade = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(180) };
+            Storyboard.SetTarget(fade, row);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+            var story = new Storyboard { Children = { fade } };
+            var over = new TaskCompletionSource();
+            story.Completed += (_, _) => over.TrySetResult();
+            story.Begin();
+            await over.Task;
+            Refresh();
+            // השורה ממוחזרת למטלה אחרת, ולכן חוזרת להיות גלויה
+            story.Stop();
+        }
+        else Refresh();
+    }
+
+    private void Undo_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        // בתוך שדה טקסט Ctrl+Z שייך לשדה
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox { Text.Length: > 0 }) return;
+        args.Handled = _library.Undo();
+        Refresh();
+        if (_open is not null) Fill(_open);
+        if (_project is not null) ShowLinks();
+    }
+
+    // ---- סדר
+
+    /// <summary>רק המקומות של הרשימה הזאת מתמלאים מחדש, והשאר לא זזים.</summary>
+    private void Reorder(IReadOnlyList<TaskItem> order)
+    {
+        var tasks = _library.Board.Tasks;
+        var before = tasks.ToList();
+        var next = 0;
+        for (var i = 0; i < tasks.Count && next < order.Count; i++)
+            if (order.Contains(before[i])) tasks[i] = order[next++];
+        _library.Remember(() => { tasks.Clear(); tasks.AddRange(before); });
+        _library.Save();
+    }
+
+    private (IReadOnlyList<FrameworkElement>, int)? Row(FrameworkElement element)
+    {
+        if (element is not ListViewItem row) return null;
+        var rows = Enumerable.Range(0, _shown.Count).Select(i => List.ContainerFromIndex(i) as FrameworkElement).OfType<FrameworkElement>().ToList();
+        var at = rows.IndexOf(row);
+        return at < 0 ? null : (rows, at);
+    }
+
+    // האינדקסים הם בין השורות שקיימות במסך, שיכולות להתחיל באמצע הרשימה
+    private void MoveRow(int from, int to)
+    {
+        var first = Enumerable.Range(0, _shown.Count).First(i => List.ContainerFromIndex(i) is not null);
+        var transitions = List.ItemContainerTransitions;
+        // השורות כבר נמצאות במקומן, ולכן בלי אנימציה נוספת
+        List.ItemContainerTransitions = null;
+        _filling = true;
+        // החלפת התוכן ולא Move: בהזזה השורה נעלמת לרגע בזמן שהרשימה מסדרת את עצמה, ורואים קפיצה
+        var order = _shown.ToList();
+        var moved = order[first + from];
+        order.RemoveAt(first + from);
+        order.Insert(first + to, moved);
+        for (var i = 0; i < order.Count; i++) if (_shown[i] != order[i]) _shown[i] = order[i];
+        List.UpdateLayout();
+        _filling = false;
+        List.ItemContainerTransitions = transitions;
+        Reorder(_shown.ToList());
+    }
+
+    private void AddKey(VirtualKey key, VirtualKeyModifiers modifiers, Action<TaskItem> act)
+    {
+        var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers, ScopeOwner = List };
+        accelerator.Invoked += (_, args) =>
+        {
+            if (List.SelectedItem is not TaskItem task) return;
+            args.Handled = true;
+            act(task);
+            Refresh();
+        };
+        List.KeyboardAccelerators.Add(accelerator);
+        List.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+    }
+
+    private void Menu_Requested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        var source = args.OriginalSource as FrameworkElement;
+        var task = (source as ListViewItem)?.Content as TaskItem ?? source?.DataContext as TaskItem;
+        if (task is null || source is null) return;
+        var menu = Menus.New();
+        menu.Add("main.delete", !_library.ReadOnly, () => { _library.Delete([task]); Refresh(); });
+        args.Handled = true;
+        if (args.TryGetPosition(source, out var point)) menu.ShowAt(source, point);
+        else menu.ShowAt(source);
+    }
+
+    // ---- הערות
+
+    private void List_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        // בזמן גרירה הרשימה מורידה ומחזירה את השורה, ולכן החלונית לא נסגרת מזה
+        if (!_filling && List.SelectedItem is TaskItem task) Open(task);
+    }
+
+    private void Open(TaskItem? task)
+    {
+        if (ReferenceEquals(task, _open)) return;
+        _library.Flush();
+        _open = task;
+        if (task is not null) Fill(task);
+        Details.Visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Fill(TaskItem task)
+    {
+        _filling = true;
+        (TitleBox.Text, NoteBox.Text) = (task.Title, task.Note);
+        var choices = new List<Project> { new() { Id = "", Name = Say("project.none") } };
+        // פרויקט נעול לא מקבל מטלות, כי אין לתוכנה המפתח שלו
+        choices.AddRange(_library.Board.Projects.Where(p => !_library.IsLocked(p)));
+        ProjectBox.ItemsSource = choices;
+        ProjectBox.SelectedItem = choices.FirstOrDefault(p => p.Id == (task.ProjectId ?? "")) ?? choices[0];
+        _filling = false;
+    }
+
+    private void Title_TextChanged(object sender, TextChangedEventArgs args)
+    {
+        var title = TitleBox.Text.Trim();
+        if (_filling || _open is null || title.Length == 0 || title == _open.Title) return;
+        _open.Title = title;
+        _library.SaveSoon();
+    }
+
+    private void Title_LostFocus(object sender, RoutedEventArgs args)
+    {
+        if (_open is not null && TitleBox.Text.Trim().Length == 0) TitleBox.Text = _open.Title;
+    }
+
+    private void Note_TextChanged(object sender, TextChangedEventArgs args)
+    {
+        if (_filling || _open is null || NoteBox.Text == _open.Note) return;
+        _open.Note = NoteBox.Text;
+        _library.SaveSoon();
+    }
+
+    private void Project_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_filling || _open is null || ProjectBox.SelectedItem is not Project chosen) return;
+        var (task, before, id) = (_open, _open.ProjectId, chosen.Id.Length == 0 ? null : chosen.Id);
+        if (before == id) return;
+        task.ProjectId = id;
+        _library.Remember(() => task.ProjectId = before);
+        _library.Save();
+        Refresh();
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs args) => CloseDetails();
+
+    private void Escape_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        CloseDetails();
+    }
+
+    private void CloseDetails()
+    {
+        List.SelectedItem = null;
+        Open(null);
+        FocusNew();
+    }
+
+    // ---- הפרויקט: הערה וקישורים
+
+    private void ProjectNote_TextChanged(object sender, TextChangedEventArgs args)
+    {
+        if (_filling || _project is null || ProjectNoteBox.Text == _project.Note) return;
+        _project.Note = ProjectNoteBox.Text;
+        _library.SaveSoon();
+    }
+
+    private void ShowLinks()
+    {
+        LinkRows.Children.Clear();
+        LinksScroll.Visibility = _project!.Links.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var path in _project!.Links)
+        {
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
+            // האייקון ש-Windows נותן לקובץ, כמו בסייר. עד שהוא נטען מוצג סמל כללי
+            var icon = new Grid { Width = 16, Height = 16 };
+            icon.Children.Add(new FontIcon { Glyph = Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
+            _ = ShowIconAsync(icon, path);
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            content.Children.Add(icon);
+            content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
+            var open = new Button { Content = content, Padding = new(8, 4, 4, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            AutomationProperties.SetName(open, name);
+            ToolTipService.SetToolTip(open, path);
+            open.Click += (_, _) => OpenLink(path);
+
+            var remove = new Button { Style = (Style)Application.Current.Resources["QuietIconButtonStyle"], Width = 28, Height = 28, MinWidth = 0, MinHeight = 0, Padding = default, IsEnabled = !_library.ReadOnly, VerticalAlignment = VerticalAlignment.Center };
+            remove.Content = new FontIcon { Glyph = "\uE711", FontSize = 10 };
+            AutomationProperties.SetName(remove, $"{Say("link.remove")}: {name}");
+            ToolTipService.SetToolTip(remove, Say("link.remove"));
+            remove.Click += (_, _) => RemoveLink(path);
+
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(open);
+            line.Children.Add(remove);
+            LinkRows.Children.Add(new Border { Style = (Style)Application.Current.Resources["CardStyle"], Padding = new(0, 0, 2, 0), CornerRadius = new(4), Child = line });
+        }
+    }
+
+    private static async Task ShowIconAsync(Grid place, string path)
+    {
+        try
+        {
+            using var picture = Directory.Exists(path)
+                ? await (await StorageFolder.GetFolderFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale)
+                : await (await StorageFile.GetFileFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale);
+            if (picture is null) return;
+            var source = new BitmapImage();
+            await source.SetSourceAsync(picture);
+            place.Children.Clear();
+            place.Children.Add(new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform, Source = source });
+        }
+        // קובץ שלא נמצא או שאין אליו גישה נשאר עם הסמל הכללי
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException) { }
+    }
+
+    private void OpenLink(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is Win32Exception or IOException)
+        {
+            // ביומן לא נכתב הנתיב
+            AppInfo.Log.Write($"פתיחת קישור נכשלה: {ex.GetType().Name}");
+            _shell.ShowProblem(Say("link.failed"));
+        }
+    }
+
+    private void AddLinks(IEnumerable<string> paths)
+    {
+        var added = paths.Where(p => p.Length > 0 && !_project!.Links.Contains(p, StringComparer.OrdinalIgnoreCase)).Distinct().ToList();
+        if (added.Count == 0 || _library.ReadOnly) return;
+        var links = _project!.Links;
+        links.AddRange(added);
+        _library.Remember(() => links.RemoveAll(added.Contains));
+        _library.Save();
+        ShowLinks();
+    }
+
+    private void RemoveLink(string path)
+    {
+        var links = _project!.Links;
+        var at = links.IndexOf(path);
+        if (at < 0) return;
+        links.RemoveAt(at);
+        _library.Remember(() => links.Insert(Math.Min(at, links.Count), path));
+        _library.Save();
+        ShowLinks();
+    }
+
+    private void Attach_Click(object sender, RoutedEventArgs args)
+    {
+        var menu = Menus.New();
+        menu.Add("link.file", !_library.ReadOnly, () => _ = AddFileAsync());
+        menu.Add("link.folder", !_library.ReadOnly, () => _ = AddFolderAsync());
+        menu.ShowAt(AttachButton);
+    }
+
+    private async Task AddFileAsync()
+    {
+        var picker = new FileOpenPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, _window);
+        AddLinks((await picker.PickMultipleFilesAsync()).Select(f => f.Path));
+    }
+
+    private async Task AddFolderAsync()
+    {
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, _window);
+        if (await picker.PickSingleFolderAsync() is { } folder) AddLinks([folder.Path]);
+    }
+
+    private void Links_DragOver(object sender, DragEventArgs args)
+    {
+        if (args.DataView.Contains(StandardDataFormats.StorageItems)) args.AcceptedOperation = DataPackageOperation.Link;
+    }
+
+    private async void Links_Drop(object sender, DragEventArgs args)
+    {
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        AddLinks((await args.DataView.GetStorageItemsAsync()).Select(i => i.Path));
+    }
+}

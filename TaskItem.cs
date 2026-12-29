@@ -1,0 +1,53 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+using Microsoft.UI.Xaml;
+using Windows.UI.Text;
+
+namespace Matalot;
+
+/// <summary>מטלה אחת. מה שלא נשמר בקובץ משמש רק את המסך.</summary>
+public sealed partial class TaskItem : INotifyPropertyChanged
+{
+    private string _title = "", _note = "";
+    private bool _done;
+
+    public string Title { get => _title; set { _title = value ?? ""; Changed(); } }
+    public string Note { get => _note; set { _note = value ?? ""; Changed(); } }
+    public bool Done { get => _done; set { _done = value; Changed(); } }
+    public DateTimeOffset? DoneAt { get; set; }
+    /// <summary>null: לא שייכת לפרויקט.</summary>
+    public string? ProjectId { get; set; }
+
+    /// <summary>השורה הראשונה של ההערה, מתחת לשם. בארכיון: שם הפרויקט.</summary>
+    [JsonIgnore] public string Detail => Where.Length > 0 ? Where : Note.Split('\r', '\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
+    [JsonIgnore] public string Where { get; set; } = "";
+    [JsonIgnore] public Visibility DetailPart => Detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    [JsonIgnore] public TextDecorations Lines => Done ? TextDecorations.Strikethrough : TextDecorations.None;
+    [JsonIgnore] public double Fade => Done ? 0.55 : 1;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    // שם ריק: כל השדות, כולל אלה שנגזרים מהם
+    public void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
+}
+
+public sealed class Project
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    /// <summary>רשימה חוזרת: מה שסומן נשאר בה עד איפוס, ולא עובר לארכיון.</summary>
+    public bool Recurring { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>קבצים ותיקיות. נשמר רק המיקום.</summary>
+    public List<string> Links { get; set; } = [];
+    public LockInfo? Lock { get; set; }
+
+    /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>
+    [JsonIgnore] public bool KeepsDone => Recurring || Lock is not null;
+}
+
+/// <summary>כל מה שנשמר: הפרויקטים והמטלות, לפי הסדר שבו הם מוצגים.</summary>
+public sealed class Board
+{
+    public List<Project> Projects { get; set; } = [];
+    public List<TaskItem> Tasks { get; set; } = [];
+}

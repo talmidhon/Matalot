@@ -1,0 +1,19 @@
+<Window x:Class="Matalot.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:kit="using:Talmidhon.Kit">
+  <!-- תפריט הצד: המטלות, הפרויקטים, הארכיון וההגדרות. הדף שנבחר מוצג בתוך המסך המשותף. -->
+  <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+    <NavigationView x:Name="Nav" PaneDisplayMode="Left" OpenPaneLength="220" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" SelectionChanged="Nav_SelectionChanged" ItemInvoked="Nav_ItemInvoked" PaneOpened="Nav_PaneChanged" PaneClosed="Nav_PaneChanged">
+      <NavigationView.MenuItems>
+        <NavigationViewItem x:Name="TasksItem" Content="{kit:Word Key=app.name}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <NavigationViewItemHeader Content="{kit:Word Key=projects}"/>
+        <NavigationViewItem x:Name="NewProjectItem" Content="{kit:Word Key=project.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <NavigationViewItemHeader Content="{kit:Word Key=lists}"/>
+        <NavigationViewItem x:Name="NewListItem" Content="{kit:Word Key=list.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
+      </NavigationView.MenuItems>
+      <NavigationView.FooterMenuItems>
+        <NavigationViewItem x:Name="ArchiveItem" Content="{kit:Word Key=archive}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE7B8;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <NavigationViewItem x:Name="SettingsItem" Content="{kit:Word Key=settings}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;"/></NavigationViewItem.Icon></NavigationViewItem>
+      </NavigationView.FooterMenuItems>
+      <kit:Shell x:Name="Shell" Wide="True"/>
+    </NavigationView>
+  </Grid>
+</Window>

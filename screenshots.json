@@ -1,0 +1,121 @@
+{
+  "build": "dotnet build Matalot.csproj -c Debug --nologo -v q",
+  "exe": "bin/Debug/*/win-x64/Matalot.exe",
+  "data": "demo",
+  "args": "--theme=light --windowed",
+  "shots": [
+    {
+      "file": "Assets/screenshot.png",
+      "shows": [
+        "לקנות חלות לשבת"
+      ]
+    },
+    {
+      "file": "Assets/screens/01-tasks.png",
+      "steps": [
+        {
+          "click": "לקנות חלות לשבת"
+        }
+      ],
+      "shows": [
+        "לקנות חלות לשבת"
+      ]
+    },
+    {
+      "file": "Assets/screens/02-project.png",
+      "steps": [
+        {
+          "click": "שיפוץ הבית"
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "shows": [
+        "לבחור גוון לסלון"
+      ]
+    },
+    {
+      "file": "Assets/screens/03-recurring.png",
+      "steps": [
+        {
+          "click": "לפני יציאה לנסיעה"
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "shows": [
+        "לכבות את הדוד"
+      ]
+    },
+    {
+      "file": "Assets/screens/04-archive.png",
+      "steps": [
+        {
+          "click": "ארכיון"
+        }
+      ],
+      "shows": [
+        "לקנות נרות"
+      ]
+    },
+    {
+      "file": "Assets/screens/05-locked.png",
+      "steps": [
+        {
+          "click": "מתנות (הפתעה)"
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "shows": [
+        "Windows Hello"
+      ]
+    },
+    {
+      "file": "Assets/screens/06-settings.png",
+      "steps": [
+        {
+          "click": "הגדרות"
+        }
+      ],
+      "shows": [
+        "גיבוי"
+      ]
+    },
+    {
+      "file": "Assets/screens/07-shortcuts.png",
+      "steps": [
+        {
+          "click": "הגדרות"
+        },
+        {
+          "click": "קיצורי מקשים"
+        },
+        {
+          "wait": 1000
+        }
+      ],
+      "shows": [
+        "מטלה חדשה"
+      ]
+    },
+    {
+      "file": "Assets/screens/08-dark.png",
+      "args": "--theme=dark --windowed",
+      "steps": [
+        {
+          "click": "שיפוץ הבית"
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "shows": [
+        "לבחור גוון לסלון"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Matalot.Pages;
+
+public sealed partial class SettingsPage : UserControl
+{
+    private readonly AppSettings _settings;
+    private readonly Action _applyTheme, _showKeys, _backup, _restore;
+
+    public SettingsPage(AppSettings settings, Action applyTheme, Action showKeys, Action backup, Action restore)
+    {
+        (_settings, _applyTheme, _showKeys, _backup, _restore) = (settings, applyTheme, showKeys, backup, restore);
+        InitializeComponent();
+        Theme.SelectedIndex = (int)settings.Theme;
+    }
+
+    private void Backup_Click(object sender, RoutedEventArgs args) => _backup();
+
+    private void Restore_Click(object sender, RoutedEventArgs args) => _restore();
+
+    private void Keys_Click(object sender, RoutedEventArgs args) => _showKeys();
+
+    private void Theme_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (Theme.SelectedIndex < 0 || (int)_settings.Theme == Theme.SelectedIndex) return;
+        _settings.Theme = (ElementTheme)Theme.SelectedIndex;
+        _applyTheme();
+        Settings.Save(_settings);
+    }
+}

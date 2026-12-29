@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="180" y1="120" x2="840" y2="900"><stop offset="0" stop-color="#3FE5F4"/><stop offset=".3" stop-color="#18B8EC"/><stop offset=".65" stop-color="#1F67E6"/><stop offset="1" stop-color="#6F39E3"/></linearGradient>
+<filter id="s1" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#12255E" flood-opacity=".08"/><feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#12255E" flood-opacity=".18"/></filter></defs>
+<rect x="192" y="152" width="640" height="752" rx="96" fill="url(#g1)" filter="url(#s1)"/>
+<rect x="364" y="96" width="296" height="136" rx="60" fill="#fff" filter="url(#s1)"/>
+<g opacity=".6"><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="62" d="M298 698H582"/><circle cx="718" cy="698" r="44" fill="#fff"/></g><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="62" d="M298 390H582"/><circle cx="718" cy="390" r="32" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="28"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="62" d="M298 544H582"/><circle cx="718" cy="544" r="32" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="28"/>
+</svg>

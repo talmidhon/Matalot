@@ -1,13 +1,18 @@
 {
-  "latest_version": "0.9.0",
-  "download_url": "",
-  "sha256": "",
+  "latest_version": "1.0.0",
+  "download_url": "https://github.com/talmidhon/Matalot/releases/download/v1.0.0/Matalot_Setup.exe",
+  "sha256": "BE489355524715B5B1FE694E63189E5F1ECB81DABBFBDBA61662FEE2DC3A6224",
   "message": "",
   "title": "",
-  "whats_new": "",
+  "whats_new": "הגרסה הראשונה\nמטלות עם הערות, פרויקטים ורשימות חוזרות\nהערה כללית וקישורים לקבצים ולתיקיות בכל פרויקט\nארכיון למטלות שהושלמו\nנעילת פרויקט בסיסמה וב-Windows Hello, עם הצפנה\nגיבוי ושחזור, וקיצורי מקשים",
   "button_text": "",
   "button_url": "",
   "is_critical": false,
   "rules": [],
-  "history": []
+  "history": [
+    {
+      "version": "1.0.0",
+      "text": "הגרסה הראשונה\nמטלות עם הערות, פרויקטים ורשימות חוזרות\nהערה כללית וקישורים לקבצים ולתיקיות בכל פרויקט\nארכיון למטלות שהושלמו\nנעילת פרויקט בסיסמה וב-Windows Hello, עם הצפנה\nגיבוי ושחזור, וקיצורי מקשים"
+    }
+  ]
 }

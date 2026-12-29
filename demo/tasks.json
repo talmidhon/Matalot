@@ -10,8 +10,15 @@
       "Note": "הקבלן מגיע ביום שלישי בבוקר. לבקש הצעת מחיר גם לצבע.",
       "Links": [
         "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
-        "C:\\Windows\\Web"
-      ]
+        "C:\\Windows\\Web",
+        "https://mitmachim.top",
+        "onenote://notes/%D7%AA%D7%95%D7%9B%D7%A0%D7%99%D7%AA+%D7%94%D7%A9%D7%99%D7%A4%D7%95%D7%A5",
+        "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90"
+      ],
+      "LinkNotes": {
+        "C:\\Windows\\Web": "תיקיית תמונות",
+        "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90": "שיחה על צבעים לסלון"
+      }
     },
     {
       "Recurring": true,
@@ -21,6 +28,9 @@
         "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
         "C:\\Windows\\Web"
       ],
+      "LinkNotes": {
+        "C:\\Windows\\Web": "תיקיית תמונות"
+      },
       "Id": "c"
     },
     {

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
@@ -15,6 +16,52 @@ namespace Talmidhon.Kit;
 public sealed partial class Shell
 {
     private bool _showing;
+
+    /// <summary>קיצורי המקשים של התוכנה, לרשימה ש-F1 מציג. הקיצורים של המסך המשותף נוספים לבד.</summary>
+    public IReadOnlyList<(string Keys, string Text)> Shortcuts { get; set; } = [];
+
+    /// <summary>כשהתוכנה קולטת הקלדה, למשל בתרגיל: F1, F5 ו-Ctrl+, לא עושים כלום.</summary>
+    public bool ShortcutsOff { get; set; }
+
+    private const int CommaKey = 0xBC; // VK_OEM_COMMA, אין לו שם ב-VirtualKey
+
+    private void AddShortcut(global::Windows.System.VirtualKey key, global::Windows.System.VirtualKeyModifiers modifiers, Func<Task> action)
+    {
+        var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+        accelerator.Invoked += async (_, args) =>
+        {
+            args.Handled = true;
+            if (!ShortcutsOff && !Asking) await action();
+        };
+        Root.KeyboardAccelerators.Add(accelerator);
+    }
+
+    private async Task ShowShortcutsAsync()
+    {
+        List<(string Keys, string Text)> rows = [.. Shortcuts];
+        if (_host.OpenSettings is not null) rows.Add(("Ctrl+,", Say("kit.shortcuts.settings")));
+        rows.Add(("F5", Say("kit.refresh")));
+        rows.Add(("F1", Say("kit.shortcuts")));
+
+        var table = new Grid { ColumnSpacing = 32, RowSpacing = 8, MinWidth = 280 };
+        table.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        table.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        for (var row = 0; row < rows.Count; row++)
+        {
+            table.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var text = new TextBlock { Text = rows[row].Text, TextWrapping = TextWrapping.Wrap };
+            // שמות מקשים נקראים משמאל לימין
+            var keys = new TextBlock { Text = rows[row].Keys, FlowDirection = FlowDirection.LeftToRight, Opacity = 0.7 };
+            Grid.SetRow(text, row);
+            Grid.SetRow(keys, row);
+            Grid.SetColumn(keys, 1);
+            table.Children.Add(text);
+            table.Children.Add(keys);
+        }
+        var dialog = NewDialog(Say("kit.shortcuts"), "", Say("kit.close"));
+        dialog.Content = new ScrollViewer { Content = table };
+        await AskAsync(dialog);
+    }
 
     /// <summary>
     /// מחליף דף. action: הפעולה הראשית של הדף, ליד הכותרת.
@@ -63,9 +110,11 @@ public sealed partial class Shell
         BodyHost.ContentTransitions = [new EntranceThemeTransition { FromHorizontalOffset = 0, FromVerticalOffset = 12 }];
 
         // בצורה הצרה F5 שייך לתפריט
-        var refresh = new KeyboardAccelerator { Key = global::Windows.System.VirtualKey.F5 };
-        refresh.Invoked += async (_, args) => { args.Handled = true; await _host.RefreshAsync(); };
-        Root.KeyboardAccelerators.Add(refresh);
+        const global::Windows.System.VirtualKeyModifiers none = global::Windows.System.VirtualKeyModifiers.None;
+        AddShortcut(global::Windows.System.VirtualKey.F5, none, () => _host.RefreshAsync());
+        AddShortcut(global::Windows.System.VirtualKey.F1, none, ShowShortcutsAsync);
+        if (_host.OpenSettings is { } open)
+            AddShortcut((global::Windows.System.VirtualKey)CommaKey, global::Windows.System.VirtualKeyModifiers.Control, () => { open(); return Task.CompletedTask; });
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         AutoSwitch.Toggled += (_, _) => Choose(_host.Choices with { AutoUpdate = AutoSwitch.IsOn });

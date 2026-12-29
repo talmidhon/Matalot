@@ -20,6 +20,9 @@ public interface IShellHost
     /// <summary>רק בצורה הרחבה: המשתמש הקטין את החלון, ולכן גם בפעם הבאה הוא לא ייפתח מוגדל.</summary>
     bool Windowed { get => false; set { } }
 
+    /// <summary>רק בצורה הרחבה: מעבר למסך ההגדרות, בשביל Ctrl+, . null כשאין כזה, ואז הקיצור לא קיים.</summary>
+    Action? OpenSettings => null;
+
     /// <summary>פעולה באמצע, ולכן לא מעדכנים עכשיו.</summary>
     bool Busy { get; }
 

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -361,18 +362,39 @@ public sealed partial class TasksPage : UserControl
         LinksScroll.Visibility = _project!.Links.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var path in _project!.Links)
         {
-            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
+            var site = Site(path);
+            var name = site is not null ? SiteName(site)
+                : Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
+            // הערה מוצגת במקום השם: השורה הראשונה על הקישור, והכול בריחוף
+            var note = _project.LinkNotes.GetValueOrDefault(path);
+            if (note is not null) name = note.Split('\n', '\r')[0];
             // האייקון ש-Windows נותן לקובץ, כמו בסייר. עד שהוא נטען מוצג סמל כללי
             var icon = new Grid { Width = 16, Height = 16 };
-            icon.Children.Add(new FontIcon { Glyph = Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
-            _ = ShowIconAsync(icon, path);
+            icon.Children.Add(new FontIcon { Glyph = site is not null ? "\uE774" : Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
+            // כשאין אייקון נשאר הגלובוס. בפרויקט נעול לא פונים לאתר ולא שומרים את האייקון שלו
+            if (site is null) _ = ShowIconAsync(icon, path);
+            else if (site.Scheme == Uri.UriSchemeHttp || site.Scheme == Uri.UriSchemeHttps)
+            {
+                if (_project.Lock is null) _ = ShowSiteIconAsync(icon, site);
+            }
+            else if (Icons.ProgramFor(site.Scheme, ActualTheme == ElementTheme.Dark) is { } program) _ = ShowIconAsync(icon, program);
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             content.Children.Add(icon);
             content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
             var open = new Button { Content = content, Padding = new(8, 4, 4, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             AutomationProperties.SetName(open, name);
-            ToolTipService.SetToolTip(open, path);
+            // בקישור לתוכנה העברית מקודדת, ובריחוף היא מוצגת קריאה
+            var full = site is null || site.Scheme.StartsWith("http") ? path : Readable(path);
+            ToolTipService.SetToolTip(open, note is null ? full : $"{note}\n{full}");
+            open.ContextRequested += (sender, args) =>
+            {
+                var menu = Menus.New();
+                menu.Add("link.note", !_library.ReadOnly, () => _ = EditNoteAsync(path));
+                menu.Add("link.remove", !_library.ReadOnly, () => RemoveLink(path));
+                args.Handled = true;
+                menu.ShowAt(open);
+            };
             open.Click += (_, _) => OpenLink(path);
 
             var remove = new Button { Style = (Style)Application.Current.Resources["QuietIconButtonStyle"], Width = 28, Height = 28, MinWidth = 0, MinHeight = 0, Padding = default, IsEnabled = !_library.ReadOnly, VerticalAlignment = VerticalAlignment.Center };
@@ -388,26 +410,82 @@ public sealed partial class TasksPage : UserControl
         }
     }
 
+    /// <summary>כתובת אתר או קישור לתוכנה, כמו mailto. null: נתיב של קובץ או תיקייה.</summary>
+    private static Uri? Site(string text) => Uri.TryCreate(text, UriKind.Absolute, out var uri) && !uri.IsFile ? uri : null;
+
+    /// <summary>מה שמוקלד בלי סוג קישור מקבל https. null: אין מה להוסיף.</summary>
+    private static string? Typed(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0 || text.Any(char.IsWhiteSpace)) return null;
+        if (Uri.TryCreate(text, UriKind.Absolute, out var file) && file.IsFile) return file.LocalPath;
+        // לפני הנקודתיים אין נקודה בסוג קישור, ויש בשם אתר שאחריו מספר שער
+        if (text.Contains("://") || Regex.IsMatch(text, "^(?!localhost:)[a-z][a-z0-9+-]+:", RegexOptions.IgnoreCase)) return Site(text) is null ? null : text;
+        var full = "https://" + text;
+        return Site(full) is { } uri && (uri.Host.Contains('.') || uri.Host == "localhost") ? full : null;
+    }
+
+    /// <summary>באתר: השם והנתיב. בקישור לתוכנה: סוף הנתיב בעברית קריאה, ובלעדיו או במזהה סתום שם התוכנה.</summary>
+    private static string SiteName(Uri site)
+    {
+        if (site.Scheme != Uri.UriSchemeHttp && site.Scheme != Uri.UriSchemeHttps)
+        {
+            var end = site.OriginalString.Contains("://") ? Readable(site.AbsolutePath.TrimEnd('/').Split('/')[^1]) : "";
+            // מזהה של שיחה לא אומר כלום למי שקורא, ולכן מוצג שם התוכנה
+            if (end.Length > 0 && !Regex.IsMatch(end, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}", RegexOptions.IgnoreCase)) return end;
+            return site.OriginalString.Contains("://") && Icons.NameFor(site.Scheme) is { } program ? program : site.OriginalString;
+        }
+        var host = site.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? site.Host[4..] : site.Host;
+        return host + Uri.UnescapeDataString(site.AbsolutePath).TrimEnd('/');
+    }
+
+    private static string Readable(string part) => Uri.UnescapeDataString(part.Replace('+', ' '));
+
     private static async Task ShowIconAsync(Grid place, string path)
     {
+        // כשמבקשים כמה אייקונים יחד Windows לא תמיד מחזיר בפעם הראשונה, ולכן מנסים שוב
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(500 * attempt);
+            try
+            {
+                using var picture = Directory.Exists(path)
+                    ? await (await StorageFolder.GetFolderFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale)
+                    : await (await StorageFile.GetFileFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale);
+                if (picture is null) continue;
+                var source = new BitmapImage();
+                await source.SetSourceAsync(picture);
+                place.Children.Clear();
+                place.Children.Add(new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform, Source = source });
+                return;
+            }
+            // קובץ שלא נמצא או שאין אליו גישה נשאר עם הסמל הכללי
+            catch (Exception ex) when (ex is FileNotFoundException or UnauthorizedAccessException or ArgumentException) { return; }
+            catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException)
+            {
+                AppInfo.Log.Write($"אייקון לא נטען: {ex.GetType().Name} {ex.HResult:X8}");
+            }
+        }
+    }
+
+    private static async Task ShowSiteIconAsync(Grid place, Uri site)
+    {
+        if (await Icons.ForSiteAsync(site) is not { } data) return;
         try
         {
-            using var picture = Directory.Exists(path)
-                ? await (await StorageFolder.GetFolderFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale)
-                : await (await StorageFile.GetFileFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.ListView, 16, ThumbnailOptions.UseCurrentScale);
-            if (picture is null) return;
-            var source = new BitmapImage();
-            await source.SetSourceAsync(picture);
+            var source = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = 16 };
+            using var stream = new MemoryStream(data);
+            await source.SetSourceAsync(stream.AsRandomAccessStream());
             place.Children.Clear();
             place.Children.Add(new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform, Source = source });
         }
-        // קובץ שלא נמצא או שאין אליו גישה נשאר עם הסמל הכללי
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException) { }
+        // תמונה פגומה: נשאר הגלובוס
+        catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException) { }
     }
 
     private void OpenLink(string path)
     {
-        if (!File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
+        if (Site(path) is null && !File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) when (ex is Win32Exception or IOException)
         {
@@ -434,7 +512,13 @@ public sealed partial class TasksPage : UserControl
         var at = links.IndexOf(path);
         if (at < 0) return;
         links.RemoveAt(at);
-        _library.Remember(() => links.Insert(Math.Min(at, links.Count), path));
+        var notes = _project.LinkNotes;
+        notes.Remove(path, out var note);
+        _library.Remember(() =>
+        {
+            links.Insert(Math.Min(at, links.Count), path);
+            if (note is not null) notes[path] = note;
+        });
         _library.Save();
         ShowLinks();
     }
@@ -444,6 +528,7 @@ public sealed partial class TasksPage : UserControl
         var menu = Menus.New();
         menu.Add("link.file", !_library.ReadOnly, () => _ = AddFileAsync());
         menu.Add("link.folder", !_library.ReadOnly, () => _ = AddFolderAsync());
+        menu.Add("link.site", !_library.ReadOnly, () => _ = AddSiteAsync());
         menu.ShowAt(AttachButton);
     }
 
@@ -463,14 +548,86 @@ public sealed partial class TasksPage : UserControl
         if (await picker.PickSingleFolderAsync() is { } folder) AddLinks([folder.Path]);
     }
 
+    private static TextBox NoteField(string text) => new()
+    {
+        Text = text, PlaceholderText = Say("link.note"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        MinWidth = 320, MaxHeight = 120, MaxLength = 500,
+    };
+
+    private void SetNote(string path, string text)
+    {
+        var (notes, note) = (_project!.LinkNotes, text.Trim());
+        var before = notes.GetValueOrDefault(path);
+        if (note == (before ?? "")) return;
+        if (note.Length > 0) notes[path] = note; else notes.Remove(path);
+        _library.Remember(() => { if (before is null) notes.Remove(path); else notes[path] = before; });
+        _library.Save();
+        ShowLinks();
+    }
+
+    private async Task EditNoteAsync(string path)
+    {
+        if (_shell.Asking) return;
+        var box = NoteField(_project!.LinkNotes.GetValueOrDefault(path) ?? "");
+        AutomationProperties.SetName(box, Say("link.note"));
+        var dialog = _shell.NewDialog(Say("link.note"), "", Say("kit.cancel"));
+        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton) = (box, Say("save"), ContentDialogButton.Primary);
+        if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) SetNote(path, box.Text);
+    }
+
+    private async Task AddSiteAsync()
+    {
+        if (_shell.Asking) return;
+        var box = new TextBox { PlaceholderText = Say("link.site"), MinWidth = 320 };
+        var dialog = _shell.NewDialog(Say("link.site"), "", Say("kit.cancel"));
+        var note = NoteField("");
+        AutomationProperties.SetName(note, Say("link.note"));
+        var fields = new StackPanel { Spacing = 8 };
+        fields.Children.Add(box);
+        fields.Children.Add(note);
+        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (fields, Say("main.add"), ContentDialogButton.Primary, false);
+        AutomationProperties.SetName(box, Say("link.site"));
+        box.TextChanged += (_, _) =>
+        {
+            // כתובת נקראת משמאל לימין, ושדה ריק מיושר כמו שאר החלון
+            box.FlowDirection = box.Text.Length > 0 ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
+            dialog.IsPrimaryButtonEnabled = Typed(box.Text) is not null;
+        };
+        // כתובת שהועתקה כבר ממתינה בשדה, ומסומנת כדי שאפשר יהיה להקליד במקומה
+        dialog.Opened += async (_, _) =>
+        {
+            box.Focus(FocusState.Programmatic);
+            try
+            {
+                var clipboard = Clipboard.GetContent();
+                if (!clipboard.Contains(StandardDataFormats.Text)) return;
+                var copied = (await clipboard.GetTextAsync()).Trim();
+                // רק מה שנראה בבירור כקישור, ולא כל טקסט עם נקודתיים
+                if (box.Text.Length > 0 || Typed(copied) is null || !(copied.Contains("://") || copied.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))) return;
+                box.Text = copied;
+                box.SelectAll();
+            }
+            // לוח שתפוס על ידי תוכנה אחרת: השדה נשאר ריק
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        };
+        if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary && Typed(box.Text) is { } address)
+        {
+            AddLinks([address]);
+            if (note.Text.Trim().Length > 0) SetNote(address, note.Text);
+        }
+    }
+
     private void Links_DragOver(object sender, DragEventArgs args)
     {
-        if (args.DataView.Contains(StandardDataFormats.StorageItems)) args.AcceptedOperation = DataPackageOperation.Link;
+        if (args.DataView.Contains(StandardDataFormats.StorageItems) || args.DataView.Contains(StandardDataFormats.WebLink)) args.AcceptedOperation = DataPackageOperation.Link;
     }
 
     private async void Links_Drop(object sender, DragEventArgs args)
     {
-        if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        AddLinks((await args.DataView.GetStorageItemsAsync()).Select(i => i.Path));
+        if (args.DataView.Contains(StandardDataFormats.StorageItems))
+            AddLinks((await args.DataView.GetStorageItemsAsync()).Select(i => i.Path));
+        // קישור שנגרר מהדפדפן
+        else if (args.DataView.Contains(StandardDataFormats.WebLink))
+            AddLinks([(await args.DataView.GetWebLinkAsync()).AbsoluteUri]);
     }
 }

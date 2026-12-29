@@ -38,7 +38,7 @@ public sealed class Library
             if (p.Lock is not { } info) return p;
             if (_keys.TryGetValue(p.Id, out var key))
             {
-                var content = new LockedContent { Note = p.Note, Links = p.Links, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
+                var content = new LockedContent { Note = p.Note, Links = p.Links, LinkNotes = p.LinkNotes, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
                 (info.Iv, info.Tag, info.Data) = Cipher.Encrypt(key, TaskStore.Pack(content));
             }
             return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Lock = info };
@@ -48,6 +48,7 @@ public sealed class Library
 
     public void SetLock(Project project, string salt, byte[] key, HelloWrap? hello)
     {
+        Icons.Forget(project.Links);
         project.Lock = new() { Salt = salt, Hello = hello };
         _keys[project.Id] = key;
         _undo.Clear();
@@ -59,7 +60,7 @@ public sealed class Library
     {
         if (project.Lock is not { } info || _keys.ContainsKey(project.Id)) return;
         var content = TaskStore.Unpack(Cipher.Decrypt(key, info.Iv, info.Tag, info.Data));
-        (project.Note, project.Links) = (content.Note, content.Links);
+        (project.Note, project.Links, project.LinkNotes) = (content.Note, content.Links, content.LinkNotes ?? []);
         foreach (var task in content.Tasks) task.ProjectId = project.Id;
         Board.Tasks.AddRange(content.Tasks);
         _keys[project.Id] = key;
@@ -75,7 +76,7 @@ public sealed class Library
         foreach (var project in open)
         {
             Board.Tasks.RemoveAll(t => t.ProjectId == project.Id);
-            (project.Note, project.Links) = ("", []);
+            (project.Note, project.Links, project.LinkNotes) = ("", [], []);
             _keys.Remove(project.Id);
         }
         // ביטול פעולה היה מחזיר תוכן נעול בגלוי

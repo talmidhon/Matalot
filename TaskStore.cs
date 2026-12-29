@@ -43,7 +43,7 @@ public static class TaskStore
         board ??= new();
         board.Projects ??= [];
         board.Tasks ??= [];
-        foreach (var project in board.Projects) { project.Links ??= []; project.Note ??= ""; }
+        foreach (var project in board.Projects) { project.Links ??= []; project.Note ??= ""; project.LinkNotes ??= []; }
         return board;
     }
 

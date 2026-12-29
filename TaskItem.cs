@@ -37,8 +37,10 @@ public sealed class Project
     /// <summary>רשימה חוזרת: מה שסומן נשאר בה עד איפוס, ולא עובר לארכיון.</summary>
     public bool Recurring { get; set; }
     public string Note { get; set; } = "";
-    /// <summary>קבצים ותיקיות. נשמר רק המיקום.</summary>
+    /// <summary>קבצים, תיקיות וכתובות אתר. נשמר רק המיקום.</summary>
     public List<string> Links { get; set; } = [];
+    /// <summary>ההערה של כל קישור שיש לו, לפי הקישור.</summary>
+    public Dictionary<string, string> LinkNotes { get; set; } = [];
     public LockInfo? Lock { get; set; }
 
     /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>

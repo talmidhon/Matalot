@@ -12,6 +12,10 @@ public sealed class AppSettings
     /// <summary>הרשימה שהתוכנה נפתחת עליה: מזהה של פרויקט, או Today. ריק: המטלות הכלליות.</summary>
     public string LastList { get; set; } = "";
     public const string Today = "*today";
+    /// <summary>פרטי הפרויקט שליד הרשימה סגורים.</summary>
+    public bool DetailsClosed { get; set; }
+    /// <summary>בלי מספר המטלות בתפריט הצד.</summary>
+    public bool HideCounts { get; set; }
     /// <summary>שמות הקבוצות שסגורות בתפריט הצד.</summary>
     public List<string> ClosedGroups { get; set; } = [];
     /// <summary>המשתמש הקטין את החלון, ולכן הוא לא נפתח מוגדל.</summary>

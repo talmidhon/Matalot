@@ -7,7 +7,7 @@ using Windows.System;
 
 namespace Matalot.Pages;
 
-/// <summary>ההערות עם השם של הפרויקט: הכפתורים שלהן בשורת הקישורים, והחלונית שבה כותבים.</summary>
+/// <summary>ההערות עם השם של הפרויקט: השורות שלהן בפרטי הפרויקט, והחלונית שבה כותבים.</summary>
 public sealed partial class TasksPage
 {
     // ההערה שבחלונית. חדשה נכנסת לפרויקט רק כשכותבים בה משהו
@@ -81,16 +81,12 @@ public sealed partial class TasksPage
 
     // ---- הכפתורים
 
-    private static Button? ButtonOf(UIElement chip) => ((chip as Border)?.Child as StackPanel)?.Children[0] as Button;
+    private static Button? ButtonOf(UIElement chip) => ((chip as Border)?.Child as Grid)?.Children[0] as Button;
     private static ProjectNote? NoteOf(UIElement chip) => ButtonOf(chip)?.Tag as ProjectNote;
 
     private Border NoteChip(ProjectNote note)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        content.Children.Add(new FontIcon { Glyph = "\uE70B", FontSize = 14, Width = 16, Height = 16 });
-        content.Children.Add(new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
-        var open = new Button { Content = content, Padding = new(8, 4, 6, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Tag = note };
-        Label(open, note);
+        var open = RowButton(new FontIcon { Glyph = "\uE70B", FontSize = 14, Width = 16, Height = 16 }, note.Title, note);
         open.Click += (_, _) => OpenNote(note);
         open.ContextRequested += (_, args) =>
         {
@@ -100,8 +96,7 @@ public sealed partial class TasksPage
             args.Handled = true;
             menu.ShowAt(open);
         };
-        // הגובה כמו של קישור, שיש בו גם כפתור הסרה
-        var line = new StackPanel { Orientation = Orientation.Horizontal, MinHeight = 28 };
+        var line = new Grid();
         line.Children.Add(open);
         return Chip(line);
     }
@@ -114,7 +109,7 @@ public sealed partial class TasksPage
 
     private static void Label(Button open, ProjectNote note)
     {
-        var text = (TextBlock)((StackPanel)open.Content).Children[1];
+        var text = (TextBlock)((Grid)open.Content).Children[1];
         if (text.Text == note.Title) return;
         text.Text = note.Title;
         AutomationProperties.SetName(open, note.Title);

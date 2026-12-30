@@ -153,7 +153,6 @@ public sealed partial class MainWindow
         if (row is Project project)
         {
             (item.Content, item.Icon) = (project.Name, IconOf(project));
-            AutomationProperties.SetItemStatus(item, "");
             // בזמן גרירה אף שורה לא נבחרת, ובסופה כולן חוזרות להיבחר
             if (!item.SelectsOnInvoked && _dragged is null) item.SelectsOnInvoked = true;
         }
@@ -176,7 +175,6 @@ public sealed partial class MainWindow
                 var glyph = closed ? "\uE76B" : "\uE70D";
                 if (item.Icon is not FontIcon { FontSize: 12 } arrow) item.Icon = new FontIcon { Glyph = glyph, FontSize = 12 };
                 else if (arrow.Glyph != glyph) arrow.Glyph = glyph;
-                AutomationProperties.SetItemStatus(item, Say(closed ? "group.closed" : "group.open"));
                 (item.Visibility, item.Margin) = (Visibility.Visible, default);
             }
             else if (item.Tag is Project project)
@@ -186,6 +184,33 @@ public sealed partial class MainWindow
                 item.Margin = project.Group is not null && Nav.IsPaneOpen ? new(16, 0, 0, 0) : default;
             }
         }
+        ShowCounts();
+    }
+
+    // ---- מספר המטלות הפתוחות
+
+    /// <summary>ליד כל רשימה שיש בה מטלות, ובקבוצה סגורה הסכום שלה. בפרויקט נעול לא, כי התוכן שלו חסוי.</summary>
+    private void ShowCounts()
+    {
+        var open = _library.Board.Tasks.Where(t => !t.Done).ToLookup(t => t.ProjectId ?? "");
+        int Of(Project project) => project.Lock is null ? open[project.Id].Count() : 0;
+        ShowCount(TasksItem, open[""].Count());
+        foreach (var item in MenuRows())
+        {
+            if (item.Tag is Project project) ShowCount(item, Of(project));
+            else if (item.Tag is Group group) ShowCount(item, IsClosed(group.Name) ? _library.Board.Projects.Where(p => !p.Archived && p.Group == group.Name).Sum(Of) : 0);
+        }
+    }
+
+    private void ShowCount(NavigationViewItem item, int count)
+    {
+        // בתפריט מצומצם רואים רק אייקונים
+        if (_settings.HideCounts || !Nav.IsPaneOpen) count = 0;
+        if (count == 0) item.InfoBadge = null;
+        else if (item.InfoBadge is { } badge) badge.Value = count;
+        else item.InfoBadge = new InfoBadge { Style = (Style)Application.Current.Resources["CountStyle"], Value = count };
+        var status = item.Tag is Group group ? Say(IsClosed(group.Name) ? "group.closed" : "group.open") : "";
+        AutomationProperties.SetItemStatus(item, string.Join(", ", new[] { status, count > 0 ? Say("count.open", ("count", count)) : "" }.Where(p => p.Length > 0)));
     }
 
     private void SetClosed(string group, bool closed)
@@ -246,8 +271,8 @@ public sealed partial class MainWindow
 
     private List<(Project Project, string? Group)> InOrder() => [.. Layout().OfType<Project>().Select(p => (p, p.Group))];
 
-    /// <summary>לסוף הקבוצה. group ריק: אל מחוץ לקבוצה, מיד אחריה.</summary>
-    private void SetGroup(Project project, string? group)
+    /// <summary>לסוף הקבוצה. group ריק: אל מחוץ לקבוצה, מיד אחריה. open: הקבוצה נפתחת, כדי שיראו לאן הפרויקט עבר.</summary>
+    private void SetGroup(Project project, string? group, bool open = true)
     {
         if (project.Group == group) return;
         var next = InOrder();
@@ -255,7 +280,7 @@ public sealed partial class MainWindow
         next.RemoveAt(at);
         var last = next.FindLastIndex(n => n.Group == (group ?? project.Group));
         next.Insert(last < 0 ? at : last + 1, (project, group));
-        if (group is not null) SetClosed(group, false);
+        if (group is not null && open) SetClosed(group, false);
         Arrange(next);
     }
 

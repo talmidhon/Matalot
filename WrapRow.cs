@@ -33,6 +33,8 @@ public sealed partial class WrapRow : Panel
     }
 
     public double Spacing { get; set; } = 8;
+    /// <summary>כל פריט בשורה משלו, לכל הרוחב.</summary>
+    public bool Rows { get; set; }
 
     /// <summary>נקרא אחרי גרירה: מאיזה מקום ולאיזה מקום. null: אין גרירה.</summary>
     public Action<int, int>? Reordered { get; set; }
@@ -82,7 +84,7 @@ public sealed partial class WrapRow : Panel
         double x = 0, y = 0, row = 0, widest = 0;
         foreach (var item in _order)
         {
-            var size = item.DesiredSize;
+            var size = Rows ? new Size(width, item.DesiredSize.Height) : item.DesiredSize;
             if (x > 0 && x + size.Width > width) (x, y, row) = (0, y + row + Spacing, 0);
             _slots[item] = new(x, y, size.Width, size.Height);
             x += size.Width + Spacing;
@@ -131,9 +133,10 @@ public sealed partial class WrapRow : Panel
             _grip = new(_start.X - _slots[_dragged].X, _start.Y - _slots[_dragged].Y);
             _dragged.RenderTransform = _shift = new();
             Canvas.SetZIndex(_dragged, 1);
+            if (Rows) DragOrder.Lift((FrameworkElement)_dragged, true);
             Glide(true);
         }
-        var over = _order.FindIndex(i => i != _dragged && SameKind?.Invoke(i, _dragged) != false && Middle(_slots[i], at));
+        var over = _order.FindIndex(i => i != _dragged && SameKind?.Invoke(i, _dragged) != false && (Rows ? at.Y >= _slots[i].Top && at.Y <= _slots[i].Bottom : Middle(_slots[i], at)));
         if (over >= 0)
         {
             _order.Remove(_dragged);
@@ -142,7 +145,7 @@ public sealed partial class WrapRow : Panel
             UpdateLayout();
         }
         var slot = _slots[_dragged];
-        (_shift.X, _shift.Y) = (at.X - _grip.X - slot.X, at.Y - _grip.Y - slot.Y);
+        (_shift.X, _shift.Y) = (Rows ? 0 : at.X - _grip.X - slot.X, at.Y - _grip.Y - slot.Y);
         return began;
     }
 
@@ -157,6 +160,7 @@ public sealed partial class WrapRow : Panel
         _dragged = null;
         item.RenderTransform = null;
         Canvas.SetZIndex(item, 0);
+        if (Rows) DragOrder.Lift((FrameworkElement)item, false);
         Glide(false);
         var to = _order.IndexOf(item);
         if (to != _from) Reordered?.Invoke(_from, to);

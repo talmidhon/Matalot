@@ -4,5 +4,59 @@
       <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
       <kit:Look/>
     </ResourceDictionary.MergedDictionaries>
+    <!-- שורה לחיצה לכל הרוחב, בלי מסגרת -->
+    <Style x:Key="QuietRowStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="8,7"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <ContentPresenter x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+              <ContentPresenter.BackgroundTransition><BrushTransition Duration="0:0:0.083"/></ContentPresenter.BackgroundTransition>
+              <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal"/>
+                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietOverBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietPressedBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Body.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}"/></VisualState.Setters></VisualState>
+              </VisualStateGroup></VisualStateManager.VisualStateGroups>
+            </ContentPresenter>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- כפתור שנשאר לחוץ, באפור ולא בצבע ההדגשה -->
+    <Style x:Key="QuietToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <ContentPresenter x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+              <ContentPresenter.BackgroundTransition><BrushTransition Duration="0:0:0.083"/></ContentPresenter.BackgroundTransition>
+              <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal"/>
+                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietOverBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietPressedBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="Body.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietOverBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietPressedBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietOverBrush}"/></VisualState.Setters></VisualState>
+                <VisualState x:Name="CheckedDisabled"><VisualState.Setters><Setter Target="Body.Background" Value="{ThemeResource QuietOverBrush}"/></VisualState.Setters></VisualState>
+              </VisualStateGroup></VisualStateManager.VisualStateGroups>
+            </ContentPresenter>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- מספר המטלות בתפריט: טקסט אפור, בלי עיגול -->
+    <Style x:Key="CountStyle" TargetType="InfoBadge">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Style>
   </ResourceDictionary></Application.Resources>
 </Application>

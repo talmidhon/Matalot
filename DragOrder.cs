@@ -38,6 +38,12 @@ internal sealed class DragOrder
     private readonly System.Diagnostics.Stopwatch _clock = new();
     // נבדק פעם אחת בגרירה, כי הבדיקה עצמה איטית
     private bool _animated;
+    // שורות שאפשר לשחרר עליהן, והשורה שהנגררת נמצאת מעליה עכשיו. -1: אין
+    private bool[] _takes = [];
+    private int _onto = -1;
+    private bool _sinking;
+    // מהמרכז של שורה שמקבלת, בגבהים שלה: עד כאן הנגררת נעצרת לידה והשם שלה גלוי, ומכאן היא עוברת לצד השני
+    private const double Near = .7, Past = -.1;
 
     /// <summary>find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
     public DragOrder(UIElement host, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
@@ -52,6 +58,12 @@ internal sealed class DragOrder
 
     /// <summary>השורות שמתחת לשורה וזזות איתה, לפי השורה שנגררת. בלי זה כל שורה זזה לבד.</summary>
     public Func<FrameworkElement, FrameworkElement, IReadOnlyList<FrameworkElement>>? Under { get; init; }
+    /// <summary>האם אפשר לשחרר על השורה (הראשונה) את הנגררת (השנייה), ולא רק לידה.</summary>
+    public Func<FrameworkElement, FrameworkElement, bool>? Takes { get; init; }
+    /// <summary>הנגררת שוחררה על שורה שמקבלת אותה: הנגררת, והשורה.</summary>
+    public Action<FrameworkElement, FrameworkElement>? Took { get; init; }
+    /// <summary>הנגררת נשארת על המסך גם אחרי ששוחררה על שורה, מיד אחריה.</summary>
+    public Func<FrameworkElement, bool>? Stays { get; init; }
     /// <summary>נקרא כשמתחילה גרירה, עם השורה הנגררת, וכשהיא נגמרת.</summary>
     public Action<FrameworkElement>? Started { get; init; }
     public Action? Ended { get; init; }
@@ -116,19 +128,33 @@ internal sealed class DragOrder
             _shifts = _blocks.Select(b => b.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray()).ToArray();
             _targets = new double[_items.Count];
             _speeds = new double[_items.Count];
+            _takes = _items.Select((i, at) => at != _from && Takes?.Invoke(i, row) == true).ToArray();
             _animated = new UISettings().AnimationsEnabled;
             _clock.Restart();
             foreach (var part in _blocks[_from]) { Canvas.SetZIndex(part, 1); Lift(part, true); }
             CompositionTarget.Rendering += Frame;
             Started?.Invoke(row);
         }
-        by = Math.Clamp(by, _tops[0] - _tops[_from], _tops[^1] + _heights[^1] - _tops[_from] - height);
-        Shift(_from, _targets[_from] = by);
+        // כשבקצה שורה שמקבלת, אפשר להמשיך מעט הלאה כדי לעבור אותה
+        by = Math.Clamp(by, _tops[0] - _tops[_from] - (_takes[0] ? _heights[0] / 4 : 0), _tops[^1] + _heights[^1] - _tops[_from] - height + (_takes[^1] ? _heights[^1] / 4 : 0));
         // שורה מפנה מקום כשהקצה של הנגררת עובר את אמצעה. לפי האמצע של הנגררת אי אפשר היה להגיע למקום האחרון
         double top = _tops[_from] + by, bottom = top + height;
         double Middle(int i) => _tops[i] + _heights[i] / 2;
         var others = Enumerable.Range(0, _items.Count);
-        _to = _from + others.Count(i => i > _from && bottom > Middle(i)) - others.Count(i => i < _from && top < Middle(i));
+        // המרחק מהמרכז של שורה שמקבלת. חיובי: הנגררת עוד לא עברה אותה
+        double Off(int i) => (top + height / 2 - Middle(i)) / _heights[i] * (i < _from ? 1 : -1);
+        bool Passed(int i) => _takes[i] ? Off(i) < Past : i > _from ? bottom > Middle(i) : top < Middle(i);
+        _to = _from + others.Count(i => i > _from && Passed(i)) - others.Count(i => i < _from && Passed(i));
+        var onto = -1;
+        for (var i = 0; i < _items.Count; i++) if (_takes[i] && Off(i) is >= Past and <= Near) onto = i;
+        if (onto != _onto)
+        {
+            if (_onto >= 0) Mark(_items[_onto], false);
+            if (onto >= 0) Mark(_items[onto], true);
+            _onto = onto;
+        }
+        // מעל שורה שמקבלת הנגררת נעצרת לידה, כדי שיראו לאן היא נכנסת
+        Shift(_from, _targets[_from] = onto < 0 ? by : Middle(onto) + Near * _heights[onto] * (onto < _from ? 1 : -1) - height / 2 - _tops[_from]);
         for (var i = 0; i < _items.Count; i++)
             if (i != _from)
                 _targets[i] = i > _from && i <= _to ? -height : i < _from && i >= _to ? height : 0;
@@ -138,17 +164,32 @@ internal sealed class DragOrder
     private void Shift(int block, double y) { foreach (var shift in _shifts[block]) shift.Y = y; }
 
     // רקע אטום לשורה הנגררת, כדי שהטקסט שלה לא יתערבב עם מה שמתחתיה
-    private static void Lift(FrameworkElement row, bool up)
+    internal static void Lift(FrameworkElement row, bool up)
     {
         var brush = !up ? null : new SolidColorBrush(row.ActualTheme == ElementTheme.Dark
             ? Windows.UI.Color.FromArgb(255, 58, 58, 58)
             : Windows.UI.Color.FromArgb(255, 238, 238, 238));
         if (row is ListViewItem { ContentTemplateRoot: Panel panel }) panel.Background = brush ?? new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        else if (row is Border border)
+        {
+            if (up) border.Background = brush;
+            else border.ClearValue(Border.BackgroundProperty);
+        }
         else if (row is Control control)
         {
             if (up) control.Background = brush;
             else control.ClearValue(Control.BackgroundProperty);
         }
+    }
+
+    // השורה שתקבל את הנגררת, בגוון עדין של צבע ההדגשה
+    private static void Mark(FrameworkElement row, bool on)
+    {
+        if (row is not Control control) return;
+        if (!on) { control.ClearValue(Control.BackgroundProperty); return; }
+        var accent = (Windows.UI.Color)Application.Current.Resources["SystemAccentColor"];
+        accent.A = 70;
+        control.Background = new SolidColorBrush(accent);
     }
 
     private void Released(object sender, PointerRoutedEventArgs args)
@@ -190,6 +231,23 @@ internal sealed class DragOrder
     // השורה נוחתת במקומה, ורק אז הסדר עצמו משתנה
     private void Drop()
     {
+        if (_onto >= 0)
+        {
+            var height = _heights[_from];
+            if (Stays?.Invoke(_items[_from]) == true)
+            {
+                // מיד אחרי השורה שקיבלה אותה
+                if (_onto > _from) (_to, _targets[_onto]) = (_onto, -height);
+            }
+            else
+            {
+                // נבלעת בשורה, והשאר סוגרות את הרווח
+                for (var i = 0; i < _items.Count; i++) _targets[i] = i > _from ? -height : 0;
+                _targets[_from] = _tops[_onto] - (_onto > _from ? height : 0) - _tops[_from];
+                _sinking = _settling = true;
+                return;
+            }
+        }
         var rest = _to > _from ? _tops[_to] + _heights[_to] - _heights[_from] : _tops[_to];
         _targets[_from] = rest - _tops[_from];
         _settling = true;
@@ -216,10 +274,12 @@ internal sealed class DragOrder
             Shift(i, _targets[i] + (off + push) * decay);
             moving = true;
         }
+        if (_sinking) _items[_from].Opacity = _animated ? _items[_from].Opacity * decay : 0;
         if (!_settling || moving) return;
-        var (from, to) = (_from, _to);
+        var (from, to, onto) = (_from, _to, _onto);
         Clear();
-        if (from != to) _move(from, to);
+        if (onto >= 0) Took?.Invoke(_items[from], _items[onto]);
+        else if (from != to) _move(from, to);
         Ended?.Invoke();
     }
 
@@ -234,7 +294,10 @@ internal sealed class DragOrder
     private void Clear()
     {
         CompositionTarget.Rendering -= Frame;
-        _dragging = _settling = false;
+        _dragging = _settling = _sinking = false;
+        if (_onto >= 0) Mark(_items[_onto], false);
+        _onto = -1;
+        _items[_from].ClearValue(UIElement.OpacityProperty);
         foreach (var item in _blocks.SelectMany(b => b))
         {
             item.RenderTransform = null;

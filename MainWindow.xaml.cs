@@ -43,12 +43,12 @@ public sealed partial class MainWindow : Window
         Shell.Attach(this, this, Say("kit.version", ("version", AppInfo.DisplayVersion)));
         Dates.Gregorian = _settings.Gregorian;
         _library = new(Shell);
-        _options = new(_settings, ApplyTheme, () => _ = ShowKeysAsync(), () => _ = BackupAsync(), ShowRestore);
+        _options = new(_settings, ApplyTheme, () => _ = ShowKeysAsync(), () => _ = BackupAsync(), ShowRestore, ShowCounts);
         _addProject.IsEnabled = !_library.ReadOnly;
         Nav.IsPaneOpen = !_settings.PaneClosed;
         SyncMenu();
         ShowToday();
-        _library.Saved = ShowToday;
+        _library.Saved = () => { ShowToday(); ShowCounts(); };
         // מיד כשהתפריט מתחיל להצטמצם או להיפתח, ולא רק בסוף התנועה
         Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => ShowGroups(Target(Nav.SelectedItem) as Project));
         _ready = true;
@@ -62,6 +62,10 @@ public sealed partial class MainWindow : Window
         if (!_library.ReadOnly) _ = new DragOrder(Nav, PressedRow, MoveRow)
         {
             Under = RowsUnder,
+            Takes = (row, dragged) => row is NavigationViewItem { Tag: Group group } && dragged is NavigationViewItem { Tag: Project project } && IsClosed(group.Name) && project.Group != group.Name,
+            Took = (_, row) => { if (_dragged is Project project && row is NavigationViewItem { Tag: Group group }) SetGroup(project, group.Name, false); },
+            // הפרויקט הפתוח גלוי גם כשהקבוצה שלו סגורה
+            Stays = _ => ReferenceEquals(_dragged, _chosen),
             Started = row =>
             {
                 _moving = true;
@@ -88,6 +92,7 @@ public sealed partial class MainWindow : Window
         {
             _clock.Stop();
             _inbox?.Dispose();
+            _page?.EndEdit();
             _library.Close();
         };
         _clock.Tick += (_, _) => CheckDay();
@@ -97,6 +102,7 @@ public sealed partial class MainWindow : Window
         {
             _away.Stop();
             if (Shell.Asking || _updating) return;
+            _page?.EndEdit();
             _library.LockOpen();
             if (Shown is { } project && _library.IsLocked(project)) ShowTasks(project.Name, project);
         };
@@ -227,6 +233,7 @@ public sealed partial class MainWindow : Window
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (_moving) return;
+        _page?.EndEdit();
         _library.Flush();
         _page = null;
         (_fromArchive, Shell.HeaderStart) = (null, null);
@@ -324,7 +331,8 @@ public sealed partial class MainWindow : Window
             Shell.ShowPage(title, new LockPage(Shell, _library, project, () => ShowTasks(project.Name, project), !_leaving));
             return;
         }
-        _page = new(Shell, _library, project, false, Handle, today) { OpenLinked = OpenLink };
+        _page = new(Shell, _library, project, false, Handle, today) { OpenLinked = OpenLink, DetailsClosed = _settings.DetailsClosed };
+        _page.DetailsClosedChanged = closed => { _settings.DetailsClosed = closed; Settings.Save(_settings); };
         // הסמן מוכן לכתיבה מיד. אחרי הטעינה, כדי שהתפריט לא ייקח אותו חזרה
         var page = _page;
         if (!_leaving) page.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, page.FocusNew);
@@ -358,6 +366,7 @@ public sealed partial class MainWindow : Window
             };
             actions.Children.Add(now);
         }
+        if (page.DetailsButton is { } details) actions.Children.Add(details);
         return actions;
     }
 

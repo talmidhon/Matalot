@@ -19,6 +19,11 @@
         <RadioButton Content="{kit:Word Key=settings.dates.gregorian}"/>
       </RadioButtons>
     </Grid>
+    <Grid ColumnSpacing="16">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Text="{kit:Word Key=settings.counts}" VerticalAlignment="Center"/>
+      <ToggleSwitch x:Name="Counts" Grid.Column="1" Style="{StaticResource RowToggleStyle}" VerticalAlignment="Center" AutomationProperties.Name="{kit:Word Key=settings.counts}" Toggled="Counts_Toggled"/>
+    </Grid>
     <MenuFlyoutSeparator/>
     <Grid ColumnSpacing="16">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

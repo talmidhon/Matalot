@@ -55,6 +55,7 @@
   "group.remove": "ביטול הקבוצה",
   "group.open": "פתוחה",
   "group.closed": "סגורה",
+  "count.open": "מטלות פתוחות: {count}",
   "list.delete": "מחיקת הרשימה",
   "list.delete.text": "הרשימה \"{name}\" תימחק, עם כל מה שבתוכה.",
   "backup": "גיבוי הנתונים",
@@ -66,7 +67,8 @@
   "restore.file": "מקובץ גיבוי",
   "restore.text": "בגיבוי יש {tasks} מטלות ו-{projects} פרויקטים ורשימות. הנתונים הנוכחיים יוחלפו בהם.",
   "restore.failed": "הקובץ אינו גיבוי תקין של מטלות.",
-  "keys.text": "מטלה חדשה|Ctrl+N\nפרויקט חדש|Ctrl+Shift+N\nהיום|Ctrl+T\nמעבר בין הרשימות|Ctrl+1 … Ctrl+9\nחיפוש|Ctrl+F\nארכיון|Ctrl+E\nהגדרות|Ctrl+,\nסימון המטלה שנבחרה|Ctrl+Enter\nביטול הפעולה האחרונה|Ctrl+Z\nסגירת החלונית שליד הרשימה|Esc\nרענון|F5\nהרשימה הזאת|F1",
+  "keys.text": "מטלה חדשה|Ctrl+N\nפרויקט חדש|Ctrl+Shift+N\nהיום|Ctrl+T\nמעבר בין הרשימות|Ctrl+1 … Ctrl+9\nחיפוש|Ctrl+F\nארכיון|Ctrl+E\nהגדרות|Ctrl+,\nשינוי שם המטלה שנבחרה|F2\nסימון המטלה שנבחרה|Ctrl+Enter\nביטול הפעולה האחרונה|Ctrl+Z\nסגירת החלונית שליד הרשימה|Esc\nרענון|F5\nהרשימה הזאת|F1",
+  "details": "פרטים",
   "project.note": "הערות לפרויקט",
   "note": "הערה",
   "note.name": "שם ההערה",
@@ -105,5 +107,6 @@
   "settings.theme.dark": "כהה",
   "settings.dates": "תאריכים",
   "settings.dates.hebrew": "עבריים",
-  "settings.dates.gregorian": "לועזיים"
+  "settings.dates.gregorian": "לועזיים",
+  "settings.counts": "מספר המטלות בתפריט"
 }

@@ -10,13 +10,15 @@ namespace Matalot;
 
 /// <summary>
 /// שינוי סדר בגרירה: השורה הנגררת צמודה לעכבר, והאחרות מפנות לה מקום בתנועה רציפה.
+/// ליד הקצה של מה שרואים הרשימה נגללת לבד.
 /// הגרירה המובנית של WinUI לא פועלת בתפריט הצד, וברשימה היא קופצנית.
 /// </summary>
 internal sealed class DragOrder
 {
     private const double Threshold = 6;
+    // המרחק מהקצה שבו מתחילה הגלילה, והמהירות בקצה עצמו, בנקודות לשנייה. מעבר לקצה היא עולה עד פי שניים
+    private const double Edge = 40, Pace = 600;
     private readonly UIElement _host;
-    private readonly Func<FrameworkElement> _space;
     private readonly Func<FrameworkElement, (IReadOnlyList<FrameworkElement> Items, int Index)?> _find;
     private readonly Action<int, int> _move;
     private IReadOnlyList<FrameworkElement> _items = [];
@@ -25,7 +27,11 @@ internal sealed class DragOrder
     private TranslateTransform[][] _shifts = [];
     private double[] _tops = [], _heights = [], _targets = [];
     private int _from, _to;
-    private double _start;
+    private ScrollViewer? _scroll;
+    // הלחיצה במקום שלה בתוך הרשימה, והלחיצה והעכבר ביחס למה שרואים
+    private double _start, _pressedAt, _mouse;
+    // הגלילה שביקשו בגלגלת ועוד לא נעשתה
+    private double _wheel;
     private bool _pressed, _dragging, _settling;
     // המהירות של כל שורה, כדי שתאיץ ותאט ולא תזנק. קבוצה עוברת מרחק גדול, ובלי זה רואים קפיצה
     private double[] _speeds = [];
@@ -33,12 +39,13 @@ internal sealed class DragOrder
     // נבדק פעם אחת בגרירה, כי הבדיקה עצמה איטית
     private bool _animated;
 
-    /// <summary>space: מה שהמיקומים נמדדים מולו. find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
-    public DragOrder(UIElement host, Func<FrameworkElement> space, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
+    /// <summary>find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
+    public DragOrder(UIElement host, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
     {
-        (_host, _space, _find, _move) = (host, space, find, move);
+        (_host, _find, _move) = (host, find, move);
         host.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Pressed), true);
         host.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Moved), true);
+        host.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Wheel), true);
         host.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Released), true);
         host.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Cancel()), true);
     }
@@ -58,15 +65,26 @@ internal sealed class DragOrder
         {
             if (element is ButtonBase or TextBox) return;
             if (element is not FrameworkElement row || _find(row) is not var (items, index)) continue;
-            Press(items, index, args.GetCurrentPoint(_space()).Position.Y);
+            Press(items, index);
+            Point(args);
+            (_start, _pressedAt) = (Place, _mouse);
             return;
         }
     }
 
-    private void Press(IReadOnlyList<FrameworkElement> items, int index, double y)
+    // המקום של העכבר בתוך הרשימה, שמשתנה גם כשהיא נגללת והעכבר עומד
+    private double Place => _mouse + (_scroll?.VerticalOffset ?? 0);
+
+    private void Point(PointerRoutedEventArgs args) => _mouse = args.GetCurrentPoint(_scroll).Position.Y;
+
+    private void Press(IReadOnlyList<FrameworkElement> items, int index)
     {
-        var space = _space();
-        (_items, _from, _to, _start, _pressed) = (items, index, index, y, true);
+        (_items, _from, _to, _wheel, _pressed) = (items, index, index, 0, true);
+        DependencyObject? parent = items[index];
+        while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
+        _scroll = parent as ScrollViewer;
+        // מול התוכן ולא מול מה שרואים, ולכן המקומות נכונים גם אחרי גלילה
+        var space = _scroll?.Content as UIElement ?? _host;
         _blocks = items.Select(i => (FrameworkElement[])[i, .. Under?.Invoke(i, items[index]) ?? []]).ToArray();
         double Top(FrameworkElement row) => row.TransformToVisual(space).TransformPoint(default).Y;
         _tops = items.Select(Top).ToArray();
@@ -77,13 +95,14 @@ internal sealed class DragOrder
     {
         if (!_pressed) return;
         if (!args.GetCurrentPoint(_host).Properties.IsLeftButtonPressed) { Cancel(); return; }
-        if (Drag(args.GetCurrentPoint(_space()).Position.Y)) _host.CapturePointer(args.Pointer);
+        Point(args);
+        if (Drag()) _host.CapturePointer(args.Pointer);
     }
 
     /// <summary>true: הגרירה התחילה עכשיו.</summary>
-    private bool Drag(double y)
+    private bool Drag()
     {
-        var by = y - _start;
+        var by = Place - _start;
         var row = _items[_from];
         var height = _heights[_from];
         var began = false;
@@ -92,7 +111,7 @@ internal sealed class DragOrder
             if (Math.Abs(by) < Threshold || _items.Count < 2) return false;
             _dragging = began = true;
             _start += Math.Sign(by) * Threshold;
-            by = y - _start;
+            by = Place - _start;
             // RenderTransform ולא Translation: על שורה של ListView ההזזה של Composition נכשלת
             _shifts = _blocks.Select(b => b.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray()).ToArray();
             _targets = new double[_items.Count];
@@ -140,6 +159,34 @@ internal sealed class DragOrder
         Drop();
     }
 
+    private void Wheel(object sender, PointerRoutedEventArgs args)
+    {
+        // בזמן גרירה העכבר שייך לכאן, והגלגלת לא מגיעה לרשימה
+        if (_dragging && !_settling && !args.Handled) _wheel -= args.GetCurrentPoint(_host).Properties.MouseWheelDelta;
+    }
+
+    /// <summary>גלילה כשהעכבר ליד הקצה או מעבר לו, מהר יותר ככל שהוא רחוק יותר. השורה הנגררת נשארת צמודה לעכבר.</summary>
+    private void Scroll(double time)
+    {
+        if (_scroll is not { ScrollableHeight: > 0 } scroll) return;
+        var by = _wheel * (1 - Math.Exp(-20 * time));
+        _wheel -= by;
+        // רק אם העכבר זז לכיוון הקצה. מי שתפס שורה שבקצה וגורר ממנו והלאה לא רוצה לגלול
+        double up = Edge - _mouse, down = _mouse - (scroll.ViewportHeight - Edge);
+        if (up > 0 && _mouse < _pressedAt) by -= Pace * Math.Min(up / Edge, 2) * time;
+        else if (down > 0 && _mouse > _pressedAt) by += Pace * Math.Min(down / Edge, 2) * time;
+        // לא מעבר לשורות שאפשר לגרור ביניהן
+        var now = scroll.VerticalOffset;
+        if (by < 0) by = Math.Max(by, Math.Min(0, _tops[0] - 8 - now));
+        else by = Math.Min(by, Math.Max(0, _tops[^1] + _heights[^1] + 8 - scroll.ViewportHeight - now));
+        if (Math.Abs(by) > .01)
+        {
+            scroll.ChangeView(null, now + by, null, true);
+            scroll.UpdateLayout();
+        }
+        Drag();
+    }
+
     // השורה נוחתת במקומה, ורק אז הסדר עצמו משתנה
     private void Drop()
     {
@@ -155,6 +202,7 @@ internal sealed class DragOrder
         const double pull = 26;
         var time = Math.Min(_clock.Elapsed.TotalSeconds, .05);
         _clock.Restart();
+        if (!_settling) Scroll(time);
         var decay = Math.Exp(-pull * time);
         var moving = false;
         for (var i = 0; i < _shifts.Length; i++)

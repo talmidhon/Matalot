@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 
 namespace Matalot;
 
-/// <summary>תוצאה אחת. Task ו-Link ריקים: הפרויקט עצמו.</summary>
+/// <summary>תוצאה אחת. Task, Link ו-Note ריקים: הפרויקט עצמו.</summary>
 public sealed class SearchResult
 {
     public required string Title { get; init; }
@@ -13,10 +13,11 @@ public sealed class SearchResult
     public Project? Project { get; init; }
     public TaskItem? Task { get; init; }
     public string? Link { get; init; }
+    public ProjectNote? Note { get; init; }
 
     public Visibility DetailPart => Detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility TagPart => Tag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public bool Same(SearchResult other) => (Title, Detail, Tag, Project, Task, Link) == (other.Title, other.Detail, other.Tag, other.Project, other.Task, other.Link);
+    public bool Same(SearchResult other) => (Title, Detail, Tag, Project, Task, Link, Note) == (other.Title, other.Detail, other.Tag, other.Project, other.Task, other.Link, other.Note);
 }
 
 /// <summary>חיפוש במטלות, בהערות, בתגיות, בפרויקטים ובקישורים, גם בארכיון.</summary>
@@ -33,7 +34,7 @@ internal static class Search
             : note.Split('\r', '\n').FirstOrDefault(l => words.Any(w => Plain(l).Contains(w, StringComparison.OrdinalIgnoreCase)))?.Trim() ?? "";
         static string Join(params string[] parts) => string.Join(" \u2022 ", parts.Where(p => p.Length > 0));
 
-        List<SearchResult> projects = [], open = [], links = [], done = [];
+        List<SearchResult> projects = [], open = [], notes = [], links = [], done = [];
         foreach (var project in board.Projects)
         {
             var locked = project.Lock is not null;
@@ -41,10 +42,12 @@ internal static class Search
             if (Match(project.Name, locked ? "" : project.Note))
                 projects.Add(new() { Title = project.Name, Detail = Join(archived, locked ? "" : Line(project.Name, project.Note)), Glyph = locked ? "\uE72E" : project.Recurring ? "\uE8EE" : "\uE8B7", Project = project });
             if (locked) continue;
+            foreach (var note in project.Notes)
+                if (Match(note.Name, note.Text)) notes.Add(new() { Title = note.Title, Detail = Join(archived, project.Name, Line(note.Title, note.Text)), Glyph = "\uE70B", Project = project, Note = note });
             foreach (var link in project.Links)
             {
                 var note = project.LinkNotes.GetValueOrDefault(link) ?? "";
-                if (Match(note, Links.Readable(link))) links.Add(new() { Title = Links.Name(link, note), Detail = Join(archived, project.Name), Glyph = "\uE71B", Project = project, Link = link });
+                if (Match(note, Links.Readable(link), Links.Project(board, link)?.Name ?? "")) links.Add(new() { Title = Links.Name(board, link, note), Detail = Join(archived, project.Name), Glyph = "\uE71B", Project = project, Link = link });
             }
         }
         var homes = board.Projects.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
@@ -59,7 +62,7 @@ internal static class Search
                 Glyph = task.Done ? "\uE73A" : "\uE739", Tag = task.Tag, Project = project, Task = task,
             });
         }
-        return [.. projects, .. open, .. links, .. done];
+        return [.. projects, .. open, .. notes, .. links, .. done];
     }
 
     /// <summary>גרש וגרשיים עבריים נמצאים גם כשמקלידים את אלה שבמקלדת.</summary>

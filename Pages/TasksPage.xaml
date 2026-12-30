@@ -1,5 +1,5 @@
 <UserControl x:Class="Matalot.Pages.TasksPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Matalot" xmlns:kit="using:Talmidhon.Kit">
-  <!-- רשימה אחת: פרויקט, המטלות שבלי פרויקט, "היום", או הארכיון. ליד הרשימה נפתחות ההערות של המטלה שנבחרה. -->
+  <!-- רשימה אחת: פרויקט, המטלות שבלי פרויקט, "היום", או הארכיון. ליד הרשימה נפתחת המטלה שנבחרה, או הערה של הפרויקט. -->
   <UserControl.Resources>
     <!-- הכותרות בדף "היום". לחלק הראשון אין כותרת, כי היא כבר בראש הדף -->
     <GroupStyle x:Key="Sections" HidesIfEmpty="True">
@@ -19,7 +19,7 @@
       </GroupStyle.HeaderContainerStyle>
     </GroupStyle>
   </UserControl.Resources>
-  <Grid x:Name="Page" ColumnSpacing="12">
+  <Grid x:Name="Page" ColumnSpacing="12" SizeChanged="Page_SizeChanged">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 
     <Grid RowSpacing="12">
@@ -40,7 +40,7 @@
           <TextBox x:Name="ProjectNoteBox" Grid.Column="1" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=project.note}" AutomationProperties.Name="{kit:Word Key=project.note}" TextChanged="ProjectNote_TextChanged"/>
           <Button x:Name="AttachButton" Grid.Column="2" Style="{StaticResource IconButtonStyle}" VerticalAlignment="Top" Click="Attach_Click" ToolTipService.ToolTip="{kit:Word Key=link.add}" AutomationProperties.Name="{kit:Word Key=link.add}"><FontIcon Glyph="&#xE723;" FontSize="16"/></Button>
         </Grid>
-        <!-- קישורים שלא נכנסים בשורה יורדים לשורה הבאה. סדר: גרירה -->
+        <!-- ההערות, ואחריהן הקישורים. מה שלא נכנס בשורה יורד לשורה הבאה. סדר: גרירה -->
         <ScrollViewer x:Name="LinksScroll" MaxHeight="134" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><local:WrapRow x:Name="LinkRows" Background="Transparent"/></ScrollViewer>
       </StackPanel>
       <Grid x:Name="AddRow" Grid.Row="1" ColumnSpacing="8">
@@ -58,7 +58,8 @@
           <ListView x:Name="List" SelectionMode="Single" SelectionChanged="List_SelectionChanged">
             <!-- בלי האנימציות המובנות: הן מעלימות לרגע את כל השורות. התנועה ב-Refresh -->
             <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
-            <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel AreStickyGroupHeadersEnabled="False"/></ItemsPanelTemplate></ListView.ItemsPanel>
+            <!-- הרבה שורות מוכנות מראש מעל ומתחת, כדי שאפשר יהיה לגרור מטלה למרחק -->
+            <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel AreStickyGroupHeadersEnabled="False" CacheLength="40"/></ItemsPanelTemplate></ListView.ItemsPanel>
             <ListView.ItemContainerStyle>
               <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -87,25 +88,34 @@
       </Border>
     </Grid>
 
-    <Border x:Name="Details" Grid.Column="1" Width="300" Style="{StaticResource CardStyle}" Padding="16" Visibility="Collapsed">
-      <Border.KeyboardAccelerators><KeyboardAccelerator Key="Escape" Invoked="Escape_Invoked"/></Border.KeyboardAccelerators>
-      <Grid RowSpacing="12">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Button Style="{StaticResource QuietIconButtonStyle}" HorizontalAlignment="Right" Click="Close_Click" ToolTipService.ToolTip="{kit:Word Key=kit.close}" AutomationProperties.Name="{kit:Word Key=kit.close}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
+    <!-- הרוחב של Side משתנה בהדרגה, והחלונית שבתוכו שומרת על רוחבה ומחליקה -->
+    <Grid x:Name="Side" Grid.Column="1" Width="0">
+      <Border x:Name="Details" Width="300" HorizontalAlignment="Left" Style="{StaticResource CardStyle}" Padding="16" Visibility="Collapsed">
+        <Border.KeyboardAccelerators><KeyboardAccelerator Key="Escape" Invoked="Escape_Invoked"/></Border.KeyboardAccelerators>
+        <Grid RowSpacing="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Button Style="{StaticResource QuietIconButtonStyle}" HorizontalAlignment="Right" Click="Close_Click" ToolTipService.ToolTip="{kit:Word Key=kit.close}" AutomationProperties.Name="{kit:Word Key=kit.close}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
 
-        <Grid x:Name="TaskPanel" Grid.Row="1" RowSpacing="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <TextBox x:Name="TitleBox" TextWrapping="Wrap" MaxLength="500" AutomationProperties.Name="{kit:Word Key=main.title}" TextChanged="Title_TextChanged" LostFocus="Title_LostFocus"/>
-          <TextBox x:Name="NoteBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=main.note}" AutomationProperties.Name="{kit:Word Key=main.note}" TextChanged="Note_TextChanged"/>
-          <StackPanel x:Name="DatePart" Grid.Row="2" Spacing="8">
-            <TextBlock Text="{kit:Word Key=date}"/>
-            <DropDownButton x:Name="DateButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="Date_Click"/>
-          </StackPanel>
-          <AutoSuggestBox x:Name="TagBox" Grid.Row="3" Header="{kit:Word Key=tag}" TextChanged="Tag_TextChanged" GotFocus="Tag_GotFocus" LostFocus="Tag_LostFocus" QuerySubmitted="Tag_QuerySubmitted"/>
-          <ComboBox x:Name="ProjectBox" Grid.Row="4" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
+          <Grid x:Name="TaskPanel" Grid.Row="1" RowSpacing="12">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBox x:Name="TitleBox" TextWrapping="Wrap" MaxLength="500" AutomationProperties.Name="{kit:Word Key=main.title}" TextChanged="Title_TextChanged" LostFocus="Title_LostFocus"/>
+            <TextBox x:Name="NoteBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=main.note}" AutomationProperties.Name="{kit:Word Key=main.note}" TextChanged="Note_TextChanged"/>
+            <StackPanel x:Name="DatePart" Grid.Row="2" Spacing="8">
+              <TextBlock Text="{kit:Word Key=date}"/>
+              <DropDownButton x:Name="DateButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="Date_Click"/>
+            </StackPanel>
+            <AutoSuggestBox x:Name="TagBox" Grid.Row="3" Header="{kit:Word Key=tag}" TextChanged="Tag_TextChanged" GotFocus="Tag_GotFocus" LostFocus="Tag_LostFocus" QuerySubmitted="Tag_QuerySubmitted"/>
+            <ComboBox x:Name="ProjectBox" Grid.Row="4" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
+          </Grid>
+
+          <!-- הערה של הפרויקט: שם, והטקסט לכל הגובה -->
+          <Grid x:Name="NotePanel" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <TextBox x:Name="NoteName" MaxLength="80" PlaceholderText="{kit:Word Key=note.name}" AutomationProperties.Name="{kit:Word Key=note.name}" TextChanged="NotePanel_TextChanged" KeyDown="NoteName_KeyDown"/>
+            <TextBox x:Name="NoteText" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=note}" AutomationProperties.Name="{kit:Word Key=note}" TextChanged="NotePanel_TextChanged"/>
+          </Grid>
         </Grid>
-
-      </Grid>
-    </Border>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>

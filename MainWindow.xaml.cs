@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
         Dates.Gregorian = _settings.Gregorian;
         _library = new(Shell);
         _options = new(_settings, ApplyTheme, () => _ = ShowKeysAsync(), () => _ = BackupAsync(), ShowRestore);
-        NewProjectItem.IsEnabled = !_library.ReadOnly;
+        _addProject.IsEnabled = !_library.ReadOnly;
         Nav.IsPaneOpen = !_settings.PaneClosed;
         SyncMenu();
         ShowToday();
@@ -52,13 +52,14 @@ public sealed partial class MainWindow : Window
         // מיד כשהתפריט מתחיל להצטמצם או להיפתח, ולא רק בסוף התנועה
         Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => ShowGroups(Target(Nav.SelectedItem) as Project));
         _ready = true;
-        ((TextBlock)Shell.FindName("TitleText")).Tapped += (_, _) =>
+        var title = (TextBlock)Shell.FindName("TitleText");
+        title.Tapped += (_, _) =>
         {
-            if (Shown is { } project && !_library.ReadOnly) _ = RenameAsync(project);
+            if (Shown is { } project && !_library.ReadOnly) Rename(project, title);
         };
         Carets.AtEnd(SearchBox);
         AddShortcuts();
-        if (!_library.ReadOnly) _ = new DragOrder(Nav, () => Nav, PressedRow, MoveRow)
+        if (!_library.ReadOnly) _ = new DragOrder(Nav, PressedRow, MoveRow)
         {
             Under = RowsUnder,
             Started = row =>
@@ -117,6 +118,35 @@ public sealed partial class MainWindow : Window
         if (Shown is not null) (Nav.SelectedItem as NavigationViewItem)?.StartBringIntoView();
         _ = Shell.CheckUpdateAsync();
         WatchInbox();
+        OpenLink(AppLink.Given);
+        var queue = DispatcherQueue;
+        AppLink.Listen(link => queue.TryEnqueue(() => { ComeForward(); OpenLink(link); }));
+    }
+
+    // ---- קישור מבחוץ (ראו AppLink)
+
+    private void ComeForward()
+    {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("KIT_DEMO") == "1") return;
+#endif
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } window) window.Restore();
+        Activate();
+        SetForegroundWindow(Handle);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+
+    /// <summary>פותח את הפרויקט שבקישור, גם מהארכיון. אם נמחק, המסך נשאר כמו שהוא.</summary>
+    private void OpenLink(string link)
+    {
+        if (Shell.Asking || _updating || _moving) return;
+        if (Links.Project(_library.Board, link) is not { } project || project == Shown) return;
+        // כמו בחיפוש: כשהתפריט כבר עומד על הארכיון, בחירה חוזרת בו לא הייתה עושה דבר
+        var from = Nav.SelectedItem;
+        Nav.SelectedItem = null;
+        StopMark(from, null);
+        OpenResult(new() { Title = "", Project = project });
     }
 
     private void CheckDay()
@@ -282,7 +312,7 @@ public sealed partial class MainWindow : Window
             OpenArchived(project);
         }
         else Nav.SelectedItem = ItemOf(project);
-        if (result.Task is not null || result.Link is not null) _page?.Reveal(result);
+        if (result.Task is not null || result.Link is not null || result.Note is not null) _page?.Reveal(result);
     }
 
     // דף חדש בכל מעבר, כדי שיעלה באנימציה של המסך המשותף
@@ -294,7 +324,7 @@ public sealed partial class MainWindow : Window
             Shell.ShowPage(title, new LockPage(Shell, _library, project, () => ShowTasks(project.Name, project), !_leaving));
             return;
         }
-        _page = new(Shell, _library, project, false, Handle, today);
+        _page = new(Shell, _library, project, false, Handle, today) { OpenLinked = OpenLink };
         // הסמן מוכן לכתיבה מיד. אחרי הטעינה, כדי שהתפריט לא ייקח אותו חזרה
         var page = _page;
         if (!_leaving) page.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, page.FocusNew);
@@ -590,9 +620,19 @@ public sealed partial class MainWindow : Window
         if (project.Lock is null) menu.Add("lock.set", !_library.ReadOnly, () => _ = SetLockAsync(project));
         else menu.Add("lock.remove", !_library.ReadOnly, () => _ = RemoveLockAsync(project));
         AddGroupChoice(menu, project);
+        menu.Add("link.copy", true, () => CopyLink(project));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Add("archive.move", !_library.ReadOnly, () => ArchiveProject(project));
         return menu;
+    }
+
+    private static void CopyLink(Project project)
+    {
+        var data = new DataPackage();
+        data.SetText(AppLink.For(project));
+        try { Clipboard.SetContent(data); Clipboard.Flush(); }
+        // הלוח תפוס על ידי תוכנה אחרת
+        catch (System.Runtime.InteropServices.COMException ex) { AppInfo.Log.Write($"העתקת הקישור נכשלה: {ex.HResult:X8}"); }
     }
 
     /// <summary>סמל מהרשימה, קובץ (תמונה, ico או תוכנה), או חזרה לרגיל.</summary>
@@ -639,19 +679,18 @@ public sealed partial class MainWindow : Window
         if (args.InvokedItemContainer is NavigationViewItem { Tag: Group group }) { ToggleGroup(group.Name); return; }
         // הארכיון כבר מסומן כשפתוח פרויקט מתוכו, ולכן הבחירה לא משתנה
         if (ReferenceEquals(args.InvokedItemContainer, ArchiveItem) && _fromArchive is not null) ShowArchive();
-        else if (ReferenceEquals(args.InvokedItemContainer, NewProjectItem)) _ = NewProjectAsync();
     }
 
-    private async Task<string?> AskNameAsync(string title, string current, CheckBox? option = null)
+    private async Task<string?> AskNameAsync(string title, CheckBox? option = null)
     {
         if (Shell.Asking) return null;
-        var box = new TextBox { Text = current, PlaceholderText = Say("name"), MinWidth = 320, MaxLength = 80 };
+        var box = new TextBox { PlaceholderText = Say("name"), MinWidth = 320, MaxLength = 80 };
         Carets.AtEnd(box);
         var dialog = Shell.NewDialog(title, "", Say("kit.cancel"));
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(box);
         if (option is not null) panel.Children.Add(option);
-        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (panel, Say("save"), ContentDialogButton.Primary, current.Length > 0);
+        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (panel, Say("save"), ContentDialogButton.Primary, false);
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 0;
         return await Shell.AskAsync(dialog) == ContentDialogResult.Primary ? box.Text.Trim() : null;
     }
@@ -659,7 +698,7 @@ public sealed partial class MainWindow : Window
     private async Task NewProjectAsync()
     {
         var recurring = new CheckBox { Content = Say("project.recurring") };
-        if (await AskNameAsync(Say("project.new"), "", recurring) is not { } name) return;
+        if (await AskNameAsync(Say("project.new"), recurring) is not { } name) return;
         var project = new Project { Name = name, Recurring = recurring.IsChecked == true };
         _library.Board.Projects.Add(project);
         _library.Save();
@@ -668,14 +707,20 @@ public sealed partial class MainWindow : Window
         DispatcherQueue.TryEnqueue(() => _page?.FocusNew());
     }
 
-    private async Task RenameAsync(Project project)
+    private void Rename(Project project, FrameworkElement at) => InPlace.Edit(Shell, at, (FrameworkElement)at.Parent, project.Name, 24, name =>
     {
-        if (await AskNameAsync(Say("project.rename"), project.Name) is not { } name) return;
-        project.Name = name;
+        var before = project.Name;
+        SetName(project, name);
+        _library.Remember(() => SetName(project, before));
         _library.Save();
+    });
+
+    private void SetName(Project project, string name)
+    {
+        project.Name = name;
         if (ItemOf(project) is { } item) item.Content = name;
         if (Shown == project) Shell.Title = name;
-        // השם מופיע ליד המטלות בדף "היום" ובארכיון
+        // השם מופיע גם ליד המטלות בארכיון וב"היום"
         else _page?.Refresh();
     }
 
@@ -775,7 +820,7 @@ public sealed partial class MainWindow : Window
         if (Shell.Asking || !await Shell.ConfirmAsync(Say("restore"), Say("restore.text", ("tasks", board.Tasks.Count), ("projects", board.Projects.Count)), Say("restore"))) return;
         _library.Replace(board);
         SyncMenu();
-        NewProjectItem.IsEnabled = true;
+        _addProject.IsEnabled = true;
     }
 
     // ---- חלון

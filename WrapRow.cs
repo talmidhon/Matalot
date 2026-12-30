@@ -36,6 +36,8 @@ public sealed partial class WrapRow : Panel
 
     /// <summary>נקרא אחרי גרירה: מאיזה מקום ולאיזה מקום. null: אין גרירה.</summary>
     public Action<int, int>? Reordered { get; set; }
+    /// <summary>האם שני פריטים יכולים להחליף מקום. null: כולם.</summary>
+    public Func<UIElement, UIElement, bool>? SameKind { get; set; }
 
     public void Fill(IEnumerable<UIElement> items)
     {
@@ -44,6 +46,22 @@ public sealed partial class WrapRow : Panel
         _order.Clear();
         _slots.Clear();
         foreach (var item in items) { Children.Add(item); _order.Add(item); }
+    }
+
+    /// <summary>הוספה והסרה של פריט אחד, בלי לבנות את השאר מחדש.</summary>
+    public void Insert(int at, UIElement item)
+    {
+        Finish();
+        _order.Insert(at, item);
+        Children.Add(item);
+    }
+
+    public void Remove(UIElement item)
+    {
+        Finish();
+        _order.Remove(item);
+        _slots.Remove(item);
+        Children.Remove(item);
     }
 
     protected override Size MeasureOverride(Size available)
@@ -115,7 +133,7 @@ public sealed partial class WrapRow : Panel
             Canvas.SetZIndex(_dragged, 1);
             Glide(true);
         }
-        var over = _order.FindIndex(i => i != _dragged && Middle(_slots[i], at));
+        var over = _order.FindIndex(i => i != _dragged && SameKind?.Invoke(i, _dragged) != false && Middle(_slots[i], at));
         if (over >= 0)
         {
             _order.Remove(_dragged);

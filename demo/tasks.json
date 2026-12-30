@@ -1,128 +1,194 @@
 {
-  "Projects": [
+ "Projects": [
+  {
+   "Id": "b",
+   "Name": "שיפוץ הבית",
+   "Note": "הקבלן מגיע ביום שלישי בבוקר. לבקש הצעת מחיר גם לצבע.",
+   "Links": [
+    "C:\\Windows\\System32\\license.rtf",
+    "C:\\Windows\\Web",
+    "https://mitmachim.top",
+    "onenote://notes/%D7%AA%D7%95%D7%9B%D7%A0%D7%99%D7%AA+%D7%94%D7%A9%D7%99%D7%A4%D7%95%D7%A5",
+    "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90"
+   ],
+   "LinkNotes": {
+    "C:\\Windows\\System32\\license.rtf": "הצעת מחיר",
+    "C:\\Windows\\Web": "תיקיית תמונות",
+    "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90": "שיחה על צבעים לסלון"
+   },
+   "Icon": "glyph:",
+   "Picture": "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg",
+   "Group": "בית",
+   "Notes": [
     {
-      "Id": "a",
-      "Name": "הכנות לחג",
-      "Icon": "glyph:"
+     "Name": "קבלן",
+     "Text": "מגיע ביום שלישי בבוקר\nלבקש הצעת מחיר גם לצבע\nלוודא שהוא מביא פיגומים\n\nסוכם: העבודה נגמרת עד סוף החודש"
     },
     {
-      "Id": "b",
-      "Name": "שיפוץ הבית",
-      "Note": "הקבלן מגיע ביום שלישי בבוקר. לבקש הצעת מחיר גם לצבע.",
-      "Links": [
-        "C:\\Windows\\System32\\license.rtf",
-        "C:\\Windows\\Web",
-        "https://mitmachim.top",
-        "onenote://notes/%D7%AA%D7%95%D7%9B%D7%A0%D7%99%D7%AA+%D7%94%D7%A9%D7%99%D7%A4%D7%95%D7%A5",
-        "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90"
-      ],
-      "LinkNotes": {
-        "C:\\Windows\\System32\\license.rtf": "הצעת מחיר",
-        "C:\\Windows\\Web": "תיקיית תמונות",
-        "claude://claude.ai/chat/0f3c2a1e-5b7d-4c19-9a2e-1d8b6f4c7a90": "שיחה על צבעים לסלון"
-      },
-      "Icon": "glyph:",
-      "Picture": "C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg"
-    },
-    {
-      "Recurring": true,
-      "Name": "לפני יציאה לנסיעה",
-      "Note": "לעבור על הרשימה ערב קודם",
-      "Links": [
-        "C:\\Windows\\System32\\license.rtf",
-        "C:\\Windows\\Web"
-      ],
-      "LinkNotes": {
-        "C:\\Windows\\System32\\license.rtf": "כתובות וטלפונים",
-        "C:\\Windows\\Web": "תיקיית תמונות"
-      },
-      "Id": "c"
-    },
-    {
-      "Id": "d",
-      "Name": "מתנות (הפתעה)",
-      "Lock": {
-        "Salt": "bDPKZR+yntbZOF9PSIXnzg==",
-        "Iv": "w5yb49RdyrQrZGS0",
-        "Tag": "8P0xlUHK9/dL/sC8oeZDZQ==",
-        "Data": "Wh+grgunNOUXF3QlioVkEzTo9OJ5fQRU+K9Fb9HVh2th",
-        "Hello": {
-          "Challenge": "wCMf3cBevnSzs5TWgU5BvtbctIbSep+ZflNh5fwm4NM=",
-          "Iv": "+giV2KAi8kMQy+MG",
-          "Tag": "hz9Nr/4eHOFNGLUTq3wmjQ==",
-          "Key": "FB5BQylGCBM/MHnvS2QzHVEKvFs2b1M9iWaw0Ypo1Lk="
-        }
-      }
+     "Name": "מידות",
+     "Text": "חלון המטבח: 120 על 90\nהדלת לחדר השינה: 80 על 205"
     }
-  ],
-  "Tasks": [
-    {
-      "Title": "לקנות חלות לשבת",
-      "Note": "שתי חלות גדולות",
-      "Done": false
-    },
-    {
-      "Title": "להחזיר ספרים לספריה",
-      "Done": false
-    },
-    {
-      "Title": "לקבוע תור לטכנאי",
-      "Done": false
-    },
-    {
-      "Title": "לבדוק את המזוזות",
-      "Done": false,
-      "ProjectId": "a"
-    },
-    {
-      "Title": "לשלם חשבון חשמל",
-      "Done": true,
-      "DoneAt": "2026-12-27T10:00:00+02:00"
-    },
-    {
-      "Done": true,
-      "Title": "לסגור חלונות",
-      "ProjectId": "c"
-    },
-    {
-      "Done": false,
-      "Title": "לכבות את הדוד",
-      "ProjectId": "c"
-    },
-    {
-      "Done": false,
-      "ProjectId": "b",
-      "Title": "לבחור גוון לסלון",
-      "Tag": "צבע"
-    },
-    {
-      "Done": false,
-      "ProjectId": "b",
-      "Title": "להזמין חלון למטבח",
-      "Tag": "ספקים"
-    },
-    {
-      "Done": false,
-      "ProjectId": "b",
-      "Title": "לתקן את הברז",
-      "Tag": "אינסטלציה"
-    },
-    {
-      "Done": true,
-      "ProjectId": "b",
-      "DoneAt": "2026-12-26T12:00:00+02:00",
-      "Title": "להזמין טכנאי למזגן"
-    },
-    {
-      "Done": true,
-      "ProjectId": "a",
-      "DoneAt": "2026-12-25T09:00:00+02:00",
-      "Title": "לקנות נרות"
-    },
-    {
-      "Done": true,
-      "DoneAt": "2026-12-24T11:00:00+02:00",
-      "Title": "להפקיד צ׳ק בבנק"
+   ]
+  },
+  {
+   "Id": "a",
+   "Name": "הכנות לחג",
+   "Icon": "glyph:",
+   "Group": "בית"
+  },
+  {
+   "Id": "e",
+   "Name": "משרד",
+   "Group": "עבודה",
+   "Icon": "glyph:"
+  },
+  {
+   "Id": "f",
+   "Name": "הזמנות ציוד",
+   "Group": "עבודה",
+   "Icon": "glyph:"
+  },
+  {
+   "Recurring": true,
+   "Name": "לפני יציאה לנסיעה",
+   "Note": "לעבור על הרשימה ערב קודם",
+   "Links": [
+    "C:\\Windows\\System32\\license.rtf",
+    "C:\\Windows\\Web"
+   ],
+   "LinkNotes": {
+    "C:\\Windows\\System32\\license.rtf": "כתובות וטלפונים",
+    "C:\\Windows\\Web": "תיקיית תמונות"
+   },
+   "Id": "c"
+  },
+  {
+   "Id": "d",
+   "Name": "מתנות (הפתעה)",
+   "Lock": {
+    "Salt": "bDPKZR+yntbZOF9PSIXnzg==",
+    "Iv": "w5yb49RdyrQrZGS0",
+    "Tag": "8P0xlUHK9/dL/sC8oeZDZQ==",
+    "Data": "Wh+grgunNOUXF3QlioVkEzTo9OJ5fQRU+K9Fb9HVh2th",
+    "Hello": {
+     "Challenge": "wCMf3cBevnSzs5TWgU5BvtbctIbSep+ZflNh5fwm4NM=",
+     "Iv": "+giV2KAi8kMQy+MG",
+     "Tag": "hz9Nr/4eHOFNGLUTq3wmjQ==",
+     "Key": "FB5BQylGCBM/MHnvS2QzHVEKvFs2b1M9iWaw0Ypo1Lk="
     }
-  ]
+   }
+  },
+  {
+   "Id": "g",
+   "Name": "מעבר דירה",
+   "Archived": true,
+   "Icon": "glyph:"
+  },
+  {
+   "Id": "h",
+   "Name": "מסיבת סיום",
+   "Archived": true,
+   "Icon": "glyph:"
+  }
+ ],
+ "Tasks": [
+  {
+   "Title": "לקנות חלות לשבת",
+   "Note": "שתי חלות גדולות",
+   "Done": false
+  },
+  {
+   "Title": "להחזיר ספרים לספריה",
+   "Done": false,
+   "Due": "2026-12-29"
+  },
+  {
+   "Title": "לקבוע תור לטכנאי",
+   "Done": false,
+   "Due": "2026-12-30"
+  },
+  {
+   "Title": "לבדוק את המזוזות",
+   "Done": false,
+   "ProjectId": "a",
+   "Due": "2027-01-03"
+  },
+  {
+   "Title": "לשלם חשבון חשמל",
+   "Done": true,
+   "DoneAt": "2026-12-27T10:00:00+02:00"
+  },
+  {
+   "Done": true,
+   "Title": "לסגור חלונות",
+   "ProjectId": "c"
+  },
+  {
+   "Done": false,
+   "Title": "לכבות את הדוד",
+   "ProjectId": "c"
+  },
+  {
+   "Done": false,
+   "ProjectId": "b",
+   "Title": "לבחור גוון לסלון",
+   "Tag": "צבע",
+   "Due": "2026-12-31"
+  },
+  {
+   "Done": false,
+   "ProjectId": "b",
+   "Title": "להזמין חלון למטבח",
+   "Tag": "ספקים",
+   "Due": "2026-12-30"
+  },
+  {
+   "Done": false,
+   "ProjectId": "b",
+   "Title": "לתקן את הברז",
+   "Tag": "אינסטלציה"
+  },
+  {
+   "Done": true,
+   "ProjectId": "b",
+   "DoneAt": "2026-12-26T12:00:00+02:00",
+   "Title": "להזמין טכנאי למזגן"
+  },
+  {
+   "Done": true,
+   "ProjectId": "a",
+   "DoneAt": "2026-12-25T09:00:00+02:00",
+   "Title": "לקנות נרות"
+  },
+  {
+   "Done": true,
+   "DoneAt": "2026-12-24T11:00:00+02:00",
+   "Title": "להפקיד צ׳ק בבנק"
+  },
+  {
+   "Title": "לשלוח סיכום פגישה",
+   "ProjectId": "e",
+   "Due": "2026-12-30",
+   "Done": false
+  },
+  {
+   "Title": "להזמין נייר למדפסת",
+   "ProjectId": "f",
+   "Due": "2027-01-05",
+   "Done": false
+  },
+  {
+   "Title": "למדוד את החלון בחדר הילדים",
+   "ProjectId": "b",
+   "Tag": "ספקים",
+   "Done": false
+  },
+  {
+   "Title": "לתאם הובלה לארונות",
+   "ProjectId": "b",
+   "Tag": "ספקים",
+   "Done": false
+  }
+ ],
+ "OneList": true
 }

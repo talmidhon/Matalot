@@ -38,6 +38,13 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{autoprograms}\מטלות"; Filename: "{app}\Matalot.exe"
 
+[Registry]
+; קישור matalot:// פותח את התוכנה על פרויקט
+Root: HKA; Subkey: "Software\Classes\matalot"; ValueType: string; ValueData: "URL:מטלות"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\matalot"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\matalot\DefaultIcon"; ValueType: string; ValueData: "{app}\Matalot.exe,0"
+Root: HKA; Subkey: "Software\Classes\matalot\shell\open\command"; ValueType: string; ValueData: """{app}\Matalot.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\Matalot.exe"; Description: "{cm:LaunchProgram,מטלות}"; Flags: nowait postinstall skipifsilent
 ; עדכון מתוך התוכנה: ההתקנה שקטה, והתוכנה נפתחת מחדש בסופה

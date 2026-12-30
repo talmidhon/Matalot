@@ -61,7 +61,7 @@ public static class TaskStore
         board ??= new();
         board.Projects ??= [];
         board.Tasks ??= [];
-        foreach (var project in board.Projects) { project.Links ??= []; project.Note ??= ""; project.LinkNotes ??= []; if (string.IsNullOrWhiteSpace(project.Group)) project.Group = null; }
+        foreach (var project in board.Projects) { project.Links ??= []; project.Note ??= ""; project.LinkNotes ??= []; project.Notes = ProjectNote.Clean(project.Notes); if (string.IsNullOrWhiteSpace(project.Group)) project.Group = null; }
         // עד עכשיו הרשימות החוזרות הוצגו אחרי כל הפרויקטים. פעם אחת הן עוברות לשם גם בקובץ, כדי שהסדר שעל המסך לא ישתנה
         if (!board.OneList) (board.Projects, board.OneList) = ([.. board.Projects.OrderBy(p => p.Recurring)], true);
         return board;

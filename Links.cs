@@ -24,10 +24,14 @@ internal static class Links
 
     public static string Readable(string part) => Uri.UnescapeDataString(part.Replace('+', ' '));
 
-    /// <summary>השם שמוצג: השורה הראשונה של ההערה, ובלעדיה האתר או שם הקובץ.</summary>
-    public static string Name(string path, string? note)
+    /// <summary>הפרויקט שהקישור פותח. null: קישור אחר, או פרויקט שנמחק.</summary>
+    public static Project? Project(Board board, string path) => AppLink.ProjectId(path) is { } id ? board.Projects.FirstOrDefault(p => p.Id == id) : null;
+
+    /// <summary>השם שמוצג: השורה הראשונה של ההערה, ובלעדיה הפרויקט, האתר או שם הקובץ.</summary>
+    public static string Name(Board board, string path, string? note)
     {
         if (!string.IsNullOrEmpty(note)) return note.Split('\n', '\r')[0];
+        if (AppLink.ProjectId(path) is not null) return Project(board, path)?.Name ?? Say("project");
         if (Site(path) is { } site) return SiteName(site);
         return Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
     }

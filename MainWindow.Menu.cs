@@ -34,6 +34,43 @@ public sealed partial class MainWindow
         return rows;
     }
 
+    // ---- פרויקט חדש מהכותרת "פרויקטים", בלי לגלול לסוף תפריט ארוך
+
+    private bool _overHeader;
+
+    private readonly Button _addProject = new()
+    {
+        Style = (Style)Application.Current.Resources["QuietIconButtonStyle"], Content = new FontIcon { Glyph = "\uE710", FontSize = 12 },
+        Width = 32, Height = 28, MinWidth = 0, MinHeight = 0, Padding = default, Margin = new(0, 0, 8, 0),
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Opacity = 0,
+    };
+
+    /// <summary>התבנית של הכותרת מציגה רק טקסט, ולכן הכפתור נכנס אליה אחרי שנטענה. הוא מופיע בריחוף ובמעבר במקלדת, וכל עוד אין פרויקטים הוא מוצג תמיד.</summary>
+    private void ProjectsHeader_Loaded(object sender, RoutedEventArgs args)
+    {
+        if (_addProject.Parent is not null || Named(ProjectsHeader, "InnerHeaderGrid") is not Grid row) return;
+        AutomationProperties.SetName(_addProject, Say("project.new"));
+        ToolTipService.SetToolTip(_addProject, Say("project.new"));
+        ShowAdd();
+        // לכל רוחב התפריט, אחרת הכפתור יושב על הכותרת
+        row.HorizontalAlignment = HorizontalAlignment.Stretch;
+        row.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        row.PointerEntered += (_, _) => { _overHeader = true; ShowAdd(); };
+        row.PointerExited += (_, _) => { _overHeader = false; ShowAdd(); };
+        _addProject.GotFocus += (_, _) => ShowAdd();
+        _addProject.LostFocus += (_, _) => ShowAdd();
+        _addProject.Click += (_, _) => _ = NewProjectAsync();
+        // בתפריט מצומצם הכותרת לא מוצגת
+        void Fit() => _addProject.Visibility = Nav.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => Fit());
+        Fit();
+        Grid.SetColumnSpan(_addProject, Math.Max(1, row.ColumnDefinitions.Count));
+        row.Children.Add(_addProject);
+    }
+
+    /// <summary>שקיפות ולא הסתרה, כדי שהמקלדת וקורא מסך יגיעו לכפתור.</summary>
+    private void ShowAdd() => _addProject.Opacity = _overHeader || _addProject.FocusState == FocusState.Keyboard || !MenuRows().Any() ? 1 : 0;
+
     private bool IsClosed(string group) => _settings.ClosedGroups.Contains(group);
 
     private IEnumerable<NavigationViewItem> MenuRows() => Nav.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is Project or Group);
@@ -56,6 +93,7 @@ public sealed partial class MainWindow
         if (!_moving && Target(Nav.SelectedItem) is Project open && !layout.Contains(open)) Nav.SelectedItem = TasksItem;
         var (before, chosen, dragging) = (Nav.SelectedItem, Target(Nav.SelectedItem), _moving);
         _moving = true;
+        StandStill();
         var rows = MenuRows().ToList();
         foreach (var extra in rows.Skip(layout.Count)) Nav.MenuItems.Remove(extra);
         for (var i = 0; i < layout.Count; i++)
@@ -64,10 +102,11 @@ public sealed partial class MainWindow
             {
                 rows.Add(NewRow());
                 Fill(rows[i], layout[i]);
-                Nav.MenuItems.Insert(Nav.MenuItems.IndexOf(NewProjectItem), rows[i]);
+                Nav.MenuItems.Add(rows[i]);
             }
             else if (!Equals(rows[i].Tag, layout[i])) Fill(rows[i], layout[i]);
         }
+        ShowAdd();
         if (!dragging)
         {
             // אחרי גרירה הבחירה חוזרת רק כשהשורות שוב ניתנות לבחירה
@@ -80,6 +119,20 @@ public sealed partial class MainWindow
         // פרויקט שהוחזר בזמן שהוא פתוח מתוך הארכיון ממשיך במקום הרגיל שלו
         if (_fromArchive is { Archived: false } returned && ItemOf(returned) is { } back) Nav.SelectedItem = back;
         _search?.Show(SearchBox.Text);
+    }
+
+    /// <summary>
+    /// התפריט של Windows מחליק כל שורה שהמקום שלה השתנה. כאן השורה רק החליפה תוכן, וההזחה של פרויקט שבקבוצה
+    /// הייתה נראית כשורה שזזה הצידה וחוזרת. בפתיחה ובסגירה של קבוצה ההחלקה נשארת.
+    /// </summary>
+    private async void StandStill()
+    {
+        var held = MenuRows().Select(i => Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(i)).Where(v => v.ImplicitAnimations is not null).Select(v => (Visual: v, Moves: v.ImplicitAnimations)).ToList();
+        if (held.Count == 0) return;
+        foreach (var (visual, _) in held) visual.ImplicitAnimations = null;
+        // המקום החדש נקבע רק כשהמסך מצויר
+        await Task.Delay(100);
+        foreach (var (visual, moves) in held) visual.ImplicitAnimations = moves;
     }
 
     private NavigationViewItem NewRow()
@@ -208,12 +261,23 @@ public sealed partial class MainWindow
 
     private async Task NewGroupAsync(Project project)
     {
-        if (await AskNameAsync(Say("group.new"), "") is { } name) SetGroup(project, name);
+        if (await AskNameAsync(Say("group.new")) is { } name) SetGroup(project, name);
     }
 
-    private async Task RenameGroupAsync(string group)
+    private void RenameGroup(string group)
     {
-        if (await AskNameAsync(Say("project.rename"), group) is not { } name || name == group) return;
+        // בתפריט מצומצם השם לא מוצג
+        Nav.IsPaneOpen = true;
+        // אחרי שהתפריט הקופץ נסגר, אחרת הוא לוקח את הסמן חזרה
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (MenuRows().FirstOrDefault(i => i.Tag is Group g && g.Name == group) is not { } row || Named(row, "ContentPresenter") is not FrameworkElement at) return;
+            InPlace.Edit(Shell, at, row, group, 14, name => RenameGroup(group, name));
+        });
+    }
+
+    private void RenameGroup(string group, string name)
+    {
         string? Renamed(string? old) => old == group ? name : old;
         SetClosed(name, IsClosed(group));
         SetClosed(group, false);
@@ -231,7 +295,7 @@ public sealed partial class MainWindow
     private MenuFlyout GroupMenu(string group)
     {
         var menu = Menus.New();
-        menu.Add("project.rename", !_library.ReadOnly, () => _ = RenameGroupAsync(group));
+        menu.Add("project.rename", !_library.ReadOnly, () => RenameGroup(group));
         menu.Add("group.remove", !_library.ReadOnly, () => RemoveGroup(group));
         return menu;
     }

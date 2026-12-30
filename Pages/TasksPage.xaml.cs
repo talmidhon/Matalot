@@ -54,16 +54,21 @@ public sealed partial class TasksPage : UserControl
         if (!archive && !today && !library.ReadOnly)
         {
             TaskItem? selected = null;
-            _ = new DragOrder(List, () => (FrameworkElement)List.ItemsPanelRoot, Row, MoveRow)
+            ProjectNote? note = null;
+            _ = new DragOrder(List, Row, MoveRow)
             {
-                Started = _ => selected = _open,
+                Started = _ => (selected, note) = (_open, _note),
                 // שחרור העכבר בוחר את השורה שנגררה. הבחירה חוזרת למה שהייתה
-                Ended = () => List.SelectedItem = selected,
+                Ended = () =>
+                {
+                    List.SelectedItem = selected;
+                    if (note is not null && _note is null) OpenNote(note, false);
+                },
             };
         }
         List.ContextRequested += Menu_Requested;
-        Carets.Attach(NewBox, TitleBox, NoteBox, ProjectNoteBox);
-        Carets.AtEnd(NewBox, TitleBox, NoteBox, ProjectNoteBox, TagBox);
+        Carets.Attach(NewBox, TitleBox, NoteBox, ProjectNoteBox, NoteText);
+        Carets.AtEnd(NewBox, TitleBox, NoteBox, ProjectNoteBox, TagBox, NoteName, NoteText);
         DatePart.Visibility = archive ? Visibility.Collapsed : Visibility.Visible;
         AddRow.Visibility = archive ? Visibility.Collapsed : Visibility.Visible;
         if (library.ReadOnly) Page.IsHitTestVisible = false;
@@ -77,6 +82,7 @@ public sealed partial class TasksPage : UserControl
             ShowLinks();
             ShowPicture();
             ProjectCard.Visibility = Visibility.Visible;
+            Unloaded += (_, _) => CloseNote();
         }
         AddKey(VirtualKey.Enter, VirtualKeyModifiers.Control, task => _ = SetDoneAsync(task, !task.Done));
     }
@@ -85,6 +91,9 @@ public sealed partial class TasksPage : UserControl
     public Action<Project>? OpenProject { get; set; }
     public Action<Project>? ReturnProject { get; set; }
     public Action<Project>? DeleteProject { get; set; }
+
+    /// <summary>קישור לפרויקט אחר בתוכנה.</summary>
+    public Action<string>? OpenLinked { get; set; }
 
     private bool Keeps => _project?.KeepsDone == true;
 
@@ -96,7 +105,7 @@ public sealed partial class TasksPage : UserControl
         else if (!_archive) NewBox.Focus(FocusState.Programmatic);
     }
 
-    // תוצאת חיפוש שנפתחה כאן: המטלה או הקישור שמסמנים אחרי שהדף נטען
+    // תוצאת חיפוש שנפתחה כאן: המטלה, ההערה או הקישור שמסמנים אחרי שהדף נטען
     private SearchResult? _target;
 
     public void Reveal(SearchResult target)
@@ -116,7 +125,8 @@ public sealed partial class TasksPage : UserControl
             List.UpdateLayout();
             (List.ContainerFromItem(task) as Control)?.Focus(FocusState.Programmatic);
         }
-        else if (target.Link is { } link && LinkRows.Children.OfType<Border>().Select(b => ((StackPanel)b.Child).Children[0] as Button).FirstOrDefault(b => (string?)b?.Tag == link) is { } chip)
+        else if (target.Note is { } note && _project?.Notes.Contains(note) == true) OpenNote(note);
+        else if (target.Link is { } link && LinkRows.Children.OfType<Border>().Select(b => ((StackPanel)b.Child).Children[0] as Button).FirstOrDefault(b => b?.Tag as string == link) is { } chip)
         {
             chip.StartBringIntoView();
             // המסגרת של המקלדת מסמנת איזה מהקישורים נמצא
@@ -343,8 +353,18 @@ public sealed partial class TasksPage : UserControl
         };
         AutomationProperties.SetName(button, tag ?? Say("tag.all"));
         // לחיצה על התגית שנבחרה מחזירה את הכול
-        button.Click += (_, _) => { _tag = _tag == tag ? null : tag; Refresh(); };
+        button.Click += (_, _) => Filter(_tag == tag ? null : tag);
         return button;
+    }
+
+    private void Filter(string? tag)
+    {
+        // התיבה מודיעה על הקלדה באיחור קל, ולכן מה שנכתב בה נשמר לפני שהחלונית נסגרת
+        SetTag();
+        _tag = tag;
+        // רק תגית שהוחלפה תוך כדי עריכה משאירה את המטלה ברשימה. בסינון חדש היא יוצאת אם אינה מתאימה
+        if (tag is not null && _open is not null && _open.Tag != tag) Open(null);
+        Refresh();
     }
 
     /// <summary>התגיות שכבר בשימוש. של פרויקט נעול מוצעות רק בתוכו.</summary>
@@ -409,6 +429,8 @@ public sealed partial class TasksPage : UserControl
         _library.Save();
         Refresh();
         List.ScrollIntoView(task);
+        // מי שעובד עם החלונית רואה בה את המטלה החדשה. כשהיא סגורה היא לא נפתחת, והסמן תמיד נשאר בשדה
+        if (_open is not null) List.SelectedItem = task;
         NewBox.Focus(FocusState.Programmatic);
     }
 
@@ -472,15 +494,21 @@ public sealed partial class TasksPage : UserControl
     private (IReadOnlyList<FrameworkElement>, int)? Row(FrameworkElement element)
     {
         if (element is not ListViewItem row) return null;
-        var rows = Enumerable.Range(0, _shown.Count).Select(i => List.ContainerFromIndex(i) as FrameworkElement).OfType<FrameworkElement>().ToList();
-        var at = rows.IndexOf(row);
-        return at < 0 ? null : (rows, at);
+        var at = List.IndexFromContainer(row);
+        if (at < 0) return null;
+        // ברשימה ארוכה קיימות רק השורות שסביב מה שרואים, והשורה שנבחרה גם כשהיא רחוקה. לוקחים את הרצף שסביב הלחיצה
+        List<FrameworkElement> rows = [row];
+        for (_first = at; _first > 0 && List.ContainerFromIndex(_first - 1) is FrameworkElement above; _first--) rows.Insert(0, above);
+        for (var i = at + 1; i < _shown.Count && List.ContainerFromIndex(i) is FrameworkElement below; i++) rows.Add(below);
+        return (rows, at - _first);
     }
 
-    // האינדקסים הם בין השורות שקיימות במסך, שיכולות להתחיל באמצע הרשימה
+    // המקום ברשימה של השורה הראשונה שאפשר לגרור ביניהן. נקבע בלחיצה, כי בגלילה שורות מתחלפות
+    private int _first;
+
     private void MoveRow(int from, int to)
     {
-        var first = Enumerable.Range(0, _shown.Count).First(i => List.ContainerFromIndex(i) is not null);
+        var first = _first;
         _filling = true;
         // החלפת התוכן ולא Move: בהזזה השורה נעלמת לרגע בזמן שהרשימה מסדרת את עצמה, ורואים קפיצה
         var order = _shown.ToList();
@@ -561,10 +589,11 @@ public sealed partial class TasksPage : UserControl
     private void Open(TaskItem? task)
     {
         if (ReferenceEquals(task, _open)) return;
+        CloseNote();
         _library.Flush();
         _open = task;
         if (task is not null) Fill(task);
-        Details.Visibility = task is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowDetails();
         // מטלה שהתגית שלה הוחלפה יוצאת מהסינון רק אחרי שעזבו אותה
         if (_tag is not null) DispatcherQueue.TryEnqueue(Refresh);
     }
@@ -636,10 +665,58 @@ public sealed partial class TasksPage : UserControl
     {
         List.SelectedItem = null;
         Open(null);
+        CloseNote();
         FocusNew();
     }
 
-    // ---- הפרויקט: הערה וקישורים
+    /// <summary>החלונית שליד הרשימה: המטלה או ההערה שפתוחה, או כלום.</summary>
+    private void ShowDetails(bool slide = true)
+    {
+        var shown = _open is not null || _note is not null;
+        // בסגירה התוכן נשאר עד שהחלונית יוצאת, אחרת מחליק כרטיס ריק
+        Details.IsHitTestVisible = shown;
+        if (shown)
+        {
+            TaskPanel.Visibility = _open is not null ? Visibility.Visible : Visibility.Collapsed;
+            NotePanel.Visibility = _note is not null ? Visibility.Visible : Visibility.Collapsed;
+            Details.Visibility = Visibility.Visible;
+            // להערה יש רוחב נוח לכתיבה, ובחלון קטן לא יותר ממחצית הדף
+            Details.Width = _note is null ? 300 : Math.Clamp(Page.ActualWidth / 2, 240, 420);
+        }
+        SlideTo(shown ? Details.Width : 0, slide);
+    }
+
+    private Storyboard? _slide;
+    private double _sideWidth;
+
+    /// <summary>הרשימה מתרחבת ומצטמצמת בהדרגה יחד עם החלונית, במקום לקפוץ.</summary>
+    private void SlideTo(double width, bool slide)
+    {
+        if (slide && width == _sideWidth) return;
+        var from = Side.ActualWidth;
+        _sideWidth = width;
+        _slide?.Stop();
+        _slide = null;
+        Side.Width = width;
+        void End() { if (width == 0) Details.Visibility = Visibility.Collapsed; }
+        if (!slide || from == width || !Side.IsLoaded || !new UISettings().AnimationsEnabled) { End(); return; }
+        var move = new DoubleAnimation { From = from, To = width, Duration = TimeSpan.FromMilliseconds(180), EnableDependentAnimation = true, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+        Storyboard.SetTarget(move, Side);
+        Storyboard.SetTargetProperty(move, "Width");
+        var story = _slide = new Storyboard { Children = { move } };
+        story.Completed += (_, _) =>
+        {
+            if (_slide != story) return;
+            story.Stop();
+            _slide = null;
+            End();
+        };
+        story.Begin();
+    }
+
+    private void Page_SizeChanged(object sender, SizeChangedEventArgs args) => ShowDetails(false);
+
+    // ---- הפרויקט: הערה כללית וקישורים. ההערות עם השם ב-TasksPage.Notes.cs
 
     private void ProjectNote_TextChanged(object sender, TextChangedEventArgs args)
     {
@@ -651,19 +728,24 @@ public sealed partial class TasksPage : UserControl
     private void ShowLinks()
     {
         List<UIElement> chips = [];
-        LinkRows.Reordered = _library.ReadOnly ? null : MoveLink;
-        LinksScroll.Visibility = _project!.Links.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LinkRows.Reordered = _library.ReadOnly ? null : MoveChip;
+        LinkRows.SameKind = (a, b) => NoteOf(a) is null == NoteOf(b) is null;
+        ShowLinkRow();
+        chips.AddRange(_project!.Notes.Select(NoteChip));
         foreach (var path in _project!.Links)
         {
             var site = Links.Site(path);
             // הערה מוצגת במקום השם: השורה הראשונה על הקישור, והכול בריחוף
             var note = _project.LinkNotes.GetValueOrDefault(path);
-            var name = Links.Name(path, note);
+            var name = Links.Name(_library.Board, path, note);
+            var target = Links.Project(_library.Board, path);
             // האייקון ש-Windows נותן לקובץ, כמו בסייר. עד שהוא נטען מוצג סמל כללי
             var icon = new Grid { Width = 16, Height = 16 };
-            icon.Children.Add(new FontIcon { Glyph = site is not null ? "\uE774" : Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
+            if (target is not null) icon.Children.Add(new Viewbox { Child = MainWindow.IconOf(target) });
+            else icon.Children.Add(new FontIcon { Glyph = site is not null ? "\uE774" : Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
             // כשאין אייקון נשאר הגלובוס. בפרויקט נעול לא פונים לאתר ולא שומרים את האייקון שלו
-            if (site is null) _ = ShowIconAsync(icon, path);
+            if (target is not null) { }
+            else if (site is null) _ = ShowIconAsync(icon, path);
             else if (site.Scheme == Uri.UriSchemeHttp || site.Scheme == Uri.UriSchemeHttps)
             {
                 if (_project.Lock is null) _ = ShowSiteIconAsync(icon, site);
@@ -676,7 +758,7 @@ public sealed partial class TasksPage : UserControl
             var open = new Button { Content = content, Padding = new(8, 4, 4, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Tag = path };
             AutomationProperties.SetName(open, name);
             // בקישור לתוכנה העברית מקודדת, ובריחוף היא מוצגת קריאה
-            var full = site is null || site.Scheme.StartsWith("http") ? path : Links.Readable(path);
+            var full = target?.Name ?? (site is null || site.Scheme.StartsWith("http") ? path : Links.Readable(path));
             ToolTipService.SetToolTip(open, note is null ? full : $"{note}\n{full}");
             open.ContextRequested += (sender, args) =>
             {
@@ -698,9 +780,20 @@ public sealed partial class TasksPage : UserControl
             var line = new StackPanel { Orientation = Orientation.Horizontal };
             line.Children.Add(open);
             line.Children.Add(remove);
-            chips.Add(new Border { Style = (Style)Application.Current.Resources["CardStyle"], Padding = new(0, 0, 2, 0), CornerRadius = new(4), Child = line });
+            chips.Add(Chip(line));
         }
         LinkRows.Fill(chips);
+    }
+
+    private static Border Chip(StackPanel line) => new() { Style = (Style)Application.Current.Resources["CardStyle"], Padding = new(0, 0, 2, 0), CornerRadius = new(4), Child = line };
+
+    private void ShowLinkRow() => LinksScroll.Visibility = _project!.Links.Count + _project.Notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    // בשורה קודם ההערות ואחריהן הקישורים, והגרירה רק בין פריטים מאותו סוג
+    private void MoveChip(int from, int to)
+    {
+        var notes = _project!.Notes.Count;
+        if (from < notes) MoveNote(from, to); else MoveLink(from - notes, to - notes);
     }
 
     // הקישורים כבר מוצגים בסדר החדש
@@ -771,6 +864,11 @@ public sealed partial class TasksPage : UserControl
 
     private void OpenLink(string path)
     {
+        if (AppLink.ProjectId(path) is not null)
+        {
+            if (Links.Project(_library.Board, path) is null) _shell.ShowProblem(Say("link.deleted")); else OpenLinked?.Invoke(path);
+            return;
+        }
         if (Links.Site(path) is null && !File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) when (ex is Win32Exception or IOException)
@@ -812,6 +910,7 @@ public sealed partial class TasksPage : UserControl
     private void Attach_Click(object sender, RoutedEventArgs args)
     {
         var menu = Menus.New();
+        menu.Add("note", !_library.ReadOnly, () => OpenNote(new()));
         menu.Add("link.file", !_library.ReadOnly, () => _ = AddFileAsync());
         menu.Add("link.folder", !_library.ReadOnly, () => _ = AddFolderAsync());
         menu.Add("link.site", !_library.ReadOnly, () => _ = AddSiteAsync());

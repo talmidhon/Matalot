@@ -62,6 +62,8 @@ public sealed class Project
     public List<string> Links { get; set; } = [];
     /// <summary>ההערה של כל קישור שיש לו, לפי הקישור.</summary>
     public Dictionary<string, string> LinkNotes { get; set; } = [];
+    /// <summary>הערות עם שם, לפי הסדר שבו הן מוצגות.</summary>
+    public List<ProjectNote> Notes { get; set; } = [];
     /// <summary>null: האייקון הרגיל. ראו ProjectIcons.</summary>
     public string? Icon { get; set; }
     /// <summary>תמונה שמוצגת ליד ההערה. נשמר רק המיקום.</summary>
@@ -74,6 +76,21 @@ public sealed class Project
 
     /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>
     [JsonIgnore] public bool KeepsDone => Recurring || Lock is not null;
+}
+
+/// <summary>הערה עם שם בפרויקט.</summary>
+public sealed class ProjectNote
+{
+    private string _name = "", _text = "";
+    public string Name { get => _name; set => _name = value ?? ""; }
+    public string Text { get => _text; set => _text = value ?? ""; }
+
+    /// <summary>בלי שם מוצגת השורה הראשונה שלה.</summary>
+    [JsonIgnore] public string Title => new[] { Name }.Concat(Text.Split('\r', '\n')).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? Say("note");
+    [JsonIgnore] public bool IsEmpty => string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>הערה ריקה לא נשמרת. היא יכולה להישאר בקובץ אם התוכנה נסגרה בזמן שרוקנו אותה.</summary>
+    public static List<ProjectNote> Clean(List<ProjectNote>? notes) => notes is null ? [] : [.. notes.Where(n => n is { IsEmpty: false })];
 }
 
 /// <summary>כל מה שנשמר: הפרויקטים והמטלות, לפי הסדר שבו הם מוצגים.</summary>

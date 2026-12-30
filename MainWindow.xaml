@@ -9,8 +9,8 @@
         <!-- מופיע רק כשיש מטלה עם תאריך -->
         <NavigationViewItem x:Name="TodayItem" Content="{kit:Word Key=date.today}" Visibility="Collapsed"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8D1;"/></NavigationViewItem.Icon></NavigationViewItem>
         <NavigationViewItem x:Name="TasksItem" Content="{kit:Word Key=main.general}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;"/></NavigationViewItem.Icon></NavigationViewItem>
-        <NavigationViewItemHeader Content="{kit:Word Key=projects}"/>
-        <NavigationViewItem x:Name="NewProjectItem" Content="{kit:Word Key=project.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <!-- פעילה (ברירת המחדל של כותרת היא כבויה), כדי שהכפתור שבה יעבוד. ראו ProjectsHeader_Loaded -->
+        <NavigationViewItemHeader x:Name="ProjectsHeader" Content="{kit:Word Key=projects}" IsEnabled="True" Loaded="ProjectsHeader_Loaded"/>
       </NavigationView.MenuItems>
       <NavigationView.FooterMenuItems>
         <NavigationViewItem x:Name="ArchiveItem" Content="{kit:Word Key=archive}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE7B8;"/></NavigationViewItem.Icon></NavigationViewItem>

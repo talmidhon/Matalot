@@ -7,6 +7,8 @@ public sealed class AppSettings
 {
     public ElementTheme Theme { get; set; }
     public bool PaneClosed { get; set; }
+    /// <summary>שמות הקבוצות שסגורות בתפריט הצד.</summary>
+    public List<string> ClosedGroups { get; set; } = [];
     /// <summary>המשתמש הקטין את החלון, ולכן הוא לא נפתח מוגדל.</summary>
     public bool Windowed { get; set; }
     public bool AutoUpdate { get; set; }

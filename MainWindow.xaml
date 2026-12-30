@@ -9,8 +9,6 @@
         <NavigationViewItem x:Name="TasksItem" Content="{kit:Word Key=app.name}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;"/></NavigationViewItem.Icon></NavigationViewItem>
         <NavigationViewItemHeader Content="{kit:Word Key=projects}"/>
         <NavigationViewItem x:Name="NewProjectItem" Content="{kit:Word Key=project.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
-        <NavigationViewItemHeader Content="{kit:Word Key=lists}"/>
-        <NavigationViewItem x:Name="NewListItem" Content="{kit:Word Key=list.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
       </NavigationView.MenuItems>
       <NavigationView.FooterMenuItems>
         <NavigationViewItem x:Name="ArchiveItem" Content="{kit:Word Key=archive}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE7B8;"/></NavigationViewItem.Icon></NavigationViewItem>

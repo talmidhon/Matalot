@@ -20,8 +20,10 @@ internal sealed class DragOrder
     private readonly Func<FrameworkElement, (IReadOnlyList<FrameworkElement> Items, int Index)?> _find;
     private readonly Action<int, int> _move;
     private IReadOnlyList<FrameworkElement> _items = [];
-    private TranslateTransform[] _shifts = [];
-    private double[] _tops = [], _targets = [];
+    // כל שורה עם השורות שזזות איתה
+    private FrameworkElement[][] _blocks = [];
+    private TranslateTransform[][] _shifts = [];
+    private double[] _tops = [], _heights = [], _targets = [];
     private int _from, _to;
     private double _start;
     private bool _pressed, _dragging, _settling;
@@ -38,8 +40,10 @@ internal sealed class DragOrder
         host.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Cancel()), true);
     }
 
-    /// <summary>נקרא כשמתחילה גרירה וכשהיא נגמרת.</summary>
-    public Action? Started { get; init; }
+    /// <summary>השורות שמתחת לשורה וזזות איתה, לפי השורה שנגררת. בלי זה כל שורה זזה לבד.</summary>
+    public Func<FrameworkElement, FrameworkElement, IReadOnlyList<FrameworkElement>>? Under { get; init; }
+    /// <summary>נקרא כשמתחילה גרירה, עם השורה הנגררת, וכשהיא נגמרת.</summary>
+    public Action<FrameworkElement>? Started { get; init; }
     public Action? Ended { get; init; }
 
     private void Pressed(object sender, PointerRoutedEventArgs args)
@@ -60,7 +64,10 @@ internal sealed class DragOrder
     {
         var space = _space();
         (_items, _from, _to, _start, _pressed) = (items, index, index, y, true);
-        _tops = items.Select(i => i.TransformToVisual(space).TransformPoint(default).Y).ToArray();
+        _blocks = items.Select(i => (FrameworkElement[])[i, .. Under?.Invoke(i, items[index]) ?? []]).ToArray();
+        double Top(FrameworkElement row) => row.TransformToVisual(space).TransformPoint(default).Y;
+        _tops = items.Select(Top).ToArray();
+        _heights = _blocks.Select((b, i) => Top(b[^1]) + b[^1].ActualHeight - _tops[i]).ToArray();
     }
 
     private void Moved(object sender, PointerRoutedEventArgs args)
@@ -75,6 +82,7 @@ internal sealed class DragOrder
     {
         var by = y - _start;
         var row = _items[_from];
+        var height = _heights[_from];
         var began = false;
         if (!_dragging)
         {
@@ -83,26 +91,27 @@ internal sealed class DragOrder
             _start += Math.Sign(by) * Threshold;
             by = y - _start;
             // RenderTransform ולא Translation: על שורה של ListView ההזזה של Composition נכשלת
-            _shifts = _items.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray();
+            _shifts = _blocks.Select(b => b.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray()).ToArray();
             _targets = new double[_items.Count];
             _ease = new UISettings().AnimationsEnabled ? .22 : 1;
-            Canvas.SetZIndex(row, 1);
-            Lift(row, true);
+            foreach (var part in _blocks[_from]) { Canvas.SetZIndex(part, 1); Lift(part, true); }
             CompositionTarget.Rendering += Frame;
-            Started?.Invoke();
+            Started?.Invoke(row);
         }
-        by = Math.Clamp(by, _tops[0] - _tops[_from], _tops[^1] + _items[^1].ActualHeight - _tops[_from] - row.ActualHeight);
-        _shifts[_from].Y = _targets[_from] = by;
+        by = Math.Clamp(by, _tops[0] - _tops[_from], _tops[^1] + _heights[^1] - _tops[_from] - height);
+        Shift(_from, _targets[_from] = by);
         // שורה מפנה מקום כשהקצה של הנגררת עובר את אמצעה. לפי האמצע של הנגררת אי אפשר היה להגיע למקום האחרון
-        double top = _tops[_from] + by, bottom = top + row.ActualHeight;
-        double Middle(int i) => _tops[i] + _items[i].ActualHeight / 2;
+        double top = _tops[_from] + by, bottom = top + height;
+        double Middle(int i) => _tops[i] + _heights[i] / 2;
         var others = Enumerable.Range(0, _items.Count);
         _to = _from + others.Count(i => i > _from && bottom > Middle(i)) - others.Count(i => i < _from && top < Middle(i));
         for (var i = 0; i < _items.Count; i++)
             if (i != _from)
-                _targets[i] = i > _from && i <= _to ? -row.ActualHeight : i < _from && i >= _to ? row.ActualHeight : 0;
+                _targets[i] = i > _from && i <= _to ? -height : i < _from && i >= _to ? height : 0;
         return began;
     }
+
+    private void Shift(int block, double y) { foreach (var shift in _shifts[block]) shift.Y = y; }
 
     // רקע אטום לשורה הנגררת, כדי שהטקסט שלה לא יתערבב עם מה שמתחתיה
     private static void Lift(FrameworkElement row, bool up)
@@ -129,8 +138,7 @@ internal sealed class DragOrder
     // השורה נוחתת במקומה, ורק אז הסדר עצמו משתנה
     private void Drop()
     {
-        var row = _items[_from];
-        var rest = _to > _from ? _tops[_to] + _items[_to].ActualHeight - row.ActualHeight : _tops[_to];
+        var rest = _to > _from ? _tops[_to] + _heights[_to] - _heights[_from] : _tops[_to];
         _targets[_from] = rest - _tops[_from];
         _settling = true;
     }
@@ -141,9 +149,9 @@ internal sealed class DragOrder
         var moving = false;
         for (var i = 0; i < _shifts.Length; i++)
         {
-            var left = _targets[i] - _shifts[i].Y;
-            if (Math.Abs(left) < .5) _shifts[i].Y = _targets[i];
-            else { _shifts[i].Y += left * _ease; moving = true; }
+            var left = _targets[i] - _shifts[i][0].Y;
+            if (Math.Abs(left) < .5) Shift(i, _targets[i]);
+            else { Shift(i, _shifts[i][0].Y + left * _ease); moving = true; }
         }
         if (!_settling || moving) return;
         var (from, to) = (_from, _to);
@@ -164,11 +172,11 @@ internal sealed class DragOrder
     {
         CompositionTarget.Rendering -= Frame;
         _dragging = _settling = false;
-        foreach (var item in _items)
+        foreach (var item in _blocks.SelectMany(b => b))
         {
             item.RenderTransform = null;
             Canvas.SetZIndex(item, 0);
         }
-        Lift(_items[_from], false);
+        foreach (var part in _blocks[_from]) Lift(part, false);
     }
 }

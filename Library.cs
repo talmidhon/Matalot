@@ -44,9 +44,9 @@ public sealed class Library
                 var content = new LockedContent { Note = p.Note, Links = p.Links, LinkNotes = p.LinkNotes, Picture = p.Picture, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
                 (info.Iv, info.Tag, info.Data) = Cipher.Encrypt(key, TaskStore.Pack(content));
             }
-            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Icon = p.Icon, Archived = p.Archived, Lock = info };
+            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Icon = p.Icon, Archived = p.Archived, Group = p.Group, Lock = info };
         }).ToList();
-        return new() { Projects = projects, Tasks = Board.Tasks.Where(t => t.ProjectId is null || !sealedIds.Contains(t.ProjectId)).ToList() };
+        return new() { OneList = true, Projects = projects, Tasks = Board.Tasks.Where(t => t.ProjectId is null || !sealedIds.Contains(t.ProjectId)).ToList() };
     }
 
     public void SetLock(Project project, string salt, byte[] key, HelloWrap? hello)

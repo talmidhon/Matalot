@@ -29,8 +29,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _arrived = new() { Interval = TimeSpan.FromMilliseconds(500) };
     // בזמן גרירה בתפריט הבחירה לא מחליפה דף: שחרור העכבר בוחר את השורה שנגררה
     private bool _moving;
-    private object? _chosen;
-    private bool? _pressedKind;
+    private object? _mark, _chosen;
     // פרויקט שנפתח מתוך הארכיון. בתפריט נשאר מסומן הארכיון
     private Project? _fromArchive;
 
@@ -41,21 +40,25 @@ public sealed partial class MainWindow : Window
         Shell.Attach(this, this, Say("kit.version", ("version", AppInfo.DisplayVersion)));
         _library = new(Shell);
         _options = new(_settings, ApplyTheme, () => _ = ShowKeysAsync(), () => _ = BackupAsync(), ShowRestore);
-        SyncMenu();
-        NewProjectItem.IsEnabled = NewListItem.IsEnabled = !_library.ReadOnly;
+        NewProjectItem.IsEnabled = !_library.ReadOnly;
         Nav.IsPaneOpen = !_settings.PaneClosed;
+        SyncMenu();
+        // מיד כשהתפריט מתחיל להצטמצם או להיפתח, ולא רק בסוף התנועה
+        Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => ShowGroups(Target(Nav.SelectedItem) as Project));
         _ready = true;
         ((TextBlock)Shell.FindName("TitleText")).Tapped += (_, _) =>
         {
             if (Shown is { } project && !_library.ReadOnly) _ = RenameAsync(project);
         };
         AddShortcuts();
-        if (!_library.ReadOnly) _ = new DragOrder(Nav, () => Nav, ProjectRow, MoveRow)
+        if (!_library.ReadOnly) _ = new DragOrder(Nav, () => Nav, PressedRow, MoveRow)
         {
-            Started = () =>
+            Under = RowsUnder,
+            Started = row =>
             {
                 _moving = true;
-                _chosen = Nav.SelectedItem is NavigationViewItem { Tag: Project project } ? project : Nav.SelectedItem;
+                _dragged = ((NavigationViewItem)row).Tag;
+                (_mark, _chosen) = (Nav.SelectedItem, Target(Nav.SelectedItem));
                 // שחרור העכבר לא יבחר את השורה הנגררת, כדי שסימון הבחירה לא יקפוץ אליה ובחזרה
                 SetSelectable(false);
             },
@@ -63,10 +66,11 @@ public sealed partial class MainWindow : Window
             {
                 // קודם מחזירים את האפשרות לבחור, אחרת שורה שמושבתת לא נבחרת
                 SetSelectable(true);
-                var before = Nav.SelectedItem;
-                Nav.SelectedItem = _chosen is Project project ? ItemOf(project) : _chosen;
+                Nav.SelectedItem = Row(_chosen);
                 _moving = false;
-                if (!ReferenceEquals(before, Nav.SelectedItem)) StopMark(before, Nav.SelectedItem);
+                _dragged = null;
+                if (!ReferenceEquals(_mark, Nav.SelectedItem)) StopMark(_mark, Nav.SelectedItem);
+                ShowGroups(_chosen as Project);
             },
         };
         Nav.SelectedItem = TasksItem;
@@ -126,7 +130,7 @@ public sealed partial class MainWindow : Window
                 // קובץ שלא נקרא נשאר בצד, ולא נקרא שוב
                 if (TaskStore.Read(file) is not { } incoming) { File.Move(file, file + ".failed", true); continue; }
                 var (added, changed, tasks) = Inbox.Merge(_library.Board, incoming);
-                if (added.Count > 0) SyncMenu();
+                if (added.Count + changed.Count > 0) SyncMenu();
                 foreach (var project in changed) ShowIcon(project);
                 if (Shown is { } shown && changed.Contains(shown)) _page?.RefreshProject();
                 if (tasks.Count + added.Count > 0) _page?.TakeIn(tasks);
@@ -151,11 +155,12 @@ public sealed partial class MainWindow : Window
         _page = null;
         (_fromArchive, Shell.HeaderStart) = (null, null);
         // יציאה מפרויקט נעול נועלת אותו
-        _library.LockOpen((args.SelectedItem as NavigationViewItem)?.Tag as Project);
+        _library.LockOpen(Target(args.SelectedItem) as Project);
+        ShowGroups(Target(args.SelectedItem) as Project);
         // בזמן חיפוש אין בחירה בתפריט, והדף שלו מוצג ב-Search_TextChanged
         if (args.SelectedItem is null) return;
         // חזרה לשורה שממנה יצא החיפוש: בעיני התפריט הפס שלה מעולם לא ירד
-        if (ReferenceEquals(args.SelectedItem, _beforeSearch.Item)) StopMark(null, args.SelectedItem);
+        if (ReferenceEquals(Target(args.SelectedItem), _beforeSearch.Item)) StopMark(null, args.SelectedItem);
         _beforeSearch = default;
         EndSearch();
         if (ReferenceEquals(args.SelectedItem, SettingsItem)) Shell.ShowPage(Say("settings"), _options, settings: true);
@@ -176,9 +181,10 @@ public sealed partial class MainWindow : Window
         if (Shell.Asking || _updating) return;
         if (_search is null)
         {
-            _beforeSearch = (Nav.SelectedItem, _fromArchive);
+            var from = Nav.SelectedItem;
+            _beforeSearch = (Target(from), _fromArchive);
             Nav.SelectedItem = null;
-            StopMark(_beforeSearch.Item, null);
+            StopMark(from, null);
             _search = new(_library, OpenResult);
             Shell.ShowPage(Say("search"), _search);
         }
@@ -192,7 +198,7 @@ public sealed partial class MainWindow : Window
         _leaving = true;
         var (item, project) = _beforeSearch;
         // הפרויקט יכול להימחק או לעבור לארכיון בינתיים
-        Nav.SelectedItem = item is NavigationViewItem { Tag: Project } && !Nav.MenuItems.Contains(item) ? TasksItem : item ?? TasksItem;
+        Nav.SelectedItem = Row(item) ?? TasksItem;
         if (project is { Archived: true } && _library.Board.Projects.Contains(project)) OpenArchived(project);
         _leaving = false;
     }
@@ -447,7 +453,7 @@ public sealed partial class MainWindow : Window
             Nav.IsPaneOpen = true;
             SearchBox.Focus(FocusState.Keyboard);
         });
-        Key(VirtualKey.N, ctrl | VirtualKeyModifiers.Shift, () => { if (!_library.ReadOnly) _ = NewProjectAsync(false); });
+        Key(VirtualKey.N, ctrl | VirtualKeyModifiers.Shift, () => { if (!_library.ReadOnly) _ = NewProjectAsync(); });
         Key(VirtualKey.E, ctrl, () => { if (_fromArchive is not null) ShowArchive(); else Nav.SelectedItem = ArchiveItem; });
         var undo = new KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = ctrl };
         undo.Invoked += (_, args) => args.Handled = Undo();
@@ -466,7 +472,7 @@ public sealed partial class MainWindow : Window
             var at = i;
             Key(VirtualKey.Number1 + i, ctrl, () =>
             {
-                var lists = Nav.MenuItems.OfType<NavigationViewItem>().Where(item => item != NewProjectItem && item != NewListItem).ToList();
+                var lists = Nav.MenuItems.OfType<NavigationViewItem>().Where(item => item == TasksItem || item.Tag is Project).ToList();
                 if (at < lists.Count) Nav.SelectedItem = lists[at];
             });
         }
@@ -521,42 +527,13 @@ public sealed partial class MainWindow : Window
 
     // ---- פרויקטים
 
-    /// <summary>מתאים את התפריט לפרויקטים: מוסיף את מי שחסר, במקום שלו לפי הסדר, ומוריד את מי שנמחק או עבר לארכיון.</summary>
-    private void SyncMenu()
-    {
-        foreach (var item in Nav.MenuItems.OfType<NavigationViewItem>().ToList())
-        {
-            if (item.Tag is not Project project || !project.Archived && _library.Board.Projects.Contains(project)) continue;
-            if (ReferenceEquals(Nav.SelectedItem, item)) Nav.SelectedItem = TasksItem;
-            Nav.MenuItems.Remove(item);
-        }
-        foreach (var project in _library.Board.Projects)
-            if (!project.Archived && ItemOf(project) is null) AddToMenu(project);
-        // פרויקט שהוחזר בזמן שהוא פתוח מתוך הארכיון ממשיך במקום הרגיל שלו
-        if (_fromArchive is { Archived: false } open && ItemOf(open) is { } back) Nav.SelectedItem = back;
-        _search?.Show(SearchBox.Text);
-    }
-
-    private NavigationViewItem AddToMenu(Project project)
-    {
-        var item = new NavigationViewItem { Content = project.Name, Tag = project, Icon = IconOf(project) };
-        // לפי מה שהשורה מציגה כרגע, כי שינוי סדר מחליף תוכן בין שורות
-        item.ContextRequested += (sender, args) => { args.Handled = true; if (item.Tag is Project shown) ProjectMenu(shown).ShowAt(item); };
-        // לפני הבא אחריו בתפריט, ואם אין כזה בסוף
-        var next = _library.Board.Projects.SkipWhile(p => p != project).Skip(1).Where(p => p.Recurring == project.Recurring).Select(ItemOf).FirstOrDefault(i => i is not null);
-        Nav.MenuItems.Insert(Nav.MenuItems.IndexOf(next ?? (project.Recurring ? NewListItem : NewProjectItem)), item);
-        return item;
-    }
-
-    /// <summary>null: הפרויקט בארכיון.</summary>
-    private NavigationViewItem? ItemOf(Project project) => Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, project));
-
     private MenuFlyout ProjectMenu(Project project)
     {
         var menu = Menus.New();
         menu.Add("icon", !_library.ReadOnly, () => _ = ChooseIconAsync(project));
         if (project.Lock is null) menu.Add("lock.set", !_library.ReadOnly, () => _ = SetLockAsync(project));
         else menu.Add("lock.remove", !_library.ReadOnly, () => _ = RemoveLockAsync(project));
+        AddGroupChoice(menu, project);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Add("archive.move", !_library.ReadOnly, () => ArchiveProject(project));
         return menu;
@@ -601,29 +578,36 @@ public sealed partial class MainWindow : Window
 
     private void Nav_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        // שחרור אחרי גרירה אינו לחיצה
+        if (_moving) return;
+        if (args.InvokedItemContainer is NavigationViewItem { Tag: Group group }) { ToggleGroup(group.Name); return; }
         // הארכיון כבר מסומן כשפתוח פרויקט מתוכו, ולכן הבחירה לא משתנה
         if (ReferenceEquals(args.InvokedItemContainer, ArchiveItem) && _fromArchive is not null) ShowArchive();
-        else if (ReferenceEquals(args.InvokedItemContainer, NewProjectItem)) _ = NewProjectAsync(false);
-        else if (ReferenceEquals(args.InvokedItemContainer, NewListItem)) _ = NewProjectAsync(true);
+        else if (ReferenceEquals(args.InvokedItemContainer, NewProjectItem)) _ = NewProjectAsync();
     }
 
-    private async Task<string?> AskNameAsync(string title, string current)
+    private async Task<string?> AskNameAsync(string title, string current, CheckBox? option = null)
     {
         if (Shell.Asking) return null;
         var box = new TextBox { Text = current, PlaceholderText = Say("name"), MinWidth = 320, MaxLength = 80 };
         var dialog = Shell.NewDialog(title, "", Say("kit.cancel"));
-        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (box, Say("save"), ContentDialogButton.Primary, current.Length > 0);
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(box);
+        if (option is not null) panel.Children.Add(option);
+        (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (panel, Say("save"), ContentDialogButton.Primary, current.Length > 0);
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 0;
         return await Shell.AskAsync(dialog) == ContentDialogResult.Primary ? box.Text.Trim() : null;
     }
 
-    private async Task NewProjectAsync(bool recurring)
+    private async Task NewProjectAsync()
     {
-        if (await AskNameAsync(Say(recurring ? "list.new" : "project.new"), "") is not { } name) return;
-        var project = new Project { Name = name, Recurring = recurring };
+        var recurring = new CheckBox { Content = Say("project.recurring") };
+        if (await AskNameAsync(Say("project.new"), "", recurring) is not { } name) return;
+        var project = new Project { Name = name, Recurring = recurring.IsChecked == true };
         _library.Board.Projects.Add(project);
         _library.Save();
-        Nav.SelectedItem = AddToMenu(project);
+        SyncMenu();
+        Nav.SelectedItem = ItemOf(project);
         DispatcherQueue.TryEnqueue(() => _page?.FocusNew());
     }
 
@@ -636,7 +620,6 @@ public sealed partial class MainWindow : Window
         if (Shown == project) Shell.Title = name;
     }
 
-    /// <summary>הפרויקט שנגרר מקבל את המקום של מי שהוא שוחרר עליו.</summary>
     private void SetSelectable(bool selectable)
     {
         // בשורה שכבר נבחרה לא נוגעים: שינוי ההגדרה בה מבטל את הבחירה
@@ -667,45 +650,6 @@ public sealed partial class MainWindow : Window
             if (Named(child, name) is { } found) return found;
         }
         return null;
-    }
-
-    // פרויקטים זזים בין פרויקטים, ורשימות חוזרות בין רשימות
-    private (IReadOnlyList<FrameworkElement>, int)? ProjectRow(FrameworkElement element)
-    {
-        if (element is not NavigationViewItem { Tag: Project project } item) return null;
-        _pressedKind = project.Recurring;
-        var rows = Rows(project.Recurring);
-        return (rows, rows.IndexOf(item));
-    }
-
-    private List<FrameworkElement> Rows(bool recurring) =>
-        Nav.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is Project p && p.Recurring == recurring).ToList<FrameworkElement>();
-
-    private void MoveRow(int from, int to)
-    {
-        if (_pressedKind is not { } recurring) return;
-        var rows = Rows(recurring);
-        MoveProject((Project)rows[from].Tag, (Project)rows[to].Tag);
-    }
-
-    private void MoveProject(Project project, Project onto)
-    {
-        var projects = _library.Board.Projects;
-        var (from, to) = (projects.IndexOf(project), projects.IndexOf(onto));
-        if (from < 0 || to < 0 || from == to) return;
-        projects.RemoveAt(from);
-        projects.Insert(to, project);
-        // הכתיבה לדיסק רגע אחרי השחרור, כדי שלא תעצור את התנועה
-        _library.SaveSoon();
-        // השורות נשארות במקומן ורק מה שכתוב בהן מתחלף. הוצאה והכנסה של שורה מקפיצה את כל התפריט
-        var rows = Rows(project.Recurring).Cast<NavigationViewItem>().ToList();
-        var ordered = projects.Where(p => p.Recurring == project.Recurring && !p.Archived).ToList();
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (ReferenceEquals(rows[i].Tag, ordered[i])) continue;
-            (rows[i].Tag, rows[i].Content) = (ordered[i], ordered[i].Name);
-            rows[i].Icon = IconOf(ordered[i]);
-        }
     }
 
     private async Task DeleteProjectAsync(Project project)
@@ -772,7 +716,7 @@ public sealed partial class MainWindow : Window
         if (Shell.Asking || !await Shell.ConfirmAsync(Say("restore"), Say("restore.text", ("tasks", board.Tasks.Count), ("projects", board.Projects.Count)), Say("restore"))) return;
         _library.Replace(board);
         SyncMenu();
-        NewProjectItem.IsEnabled = NewListItem.IsEnabled = true;
+        NewProjectItem.IsEnabled = true;
     }
 
     // ---- חלון

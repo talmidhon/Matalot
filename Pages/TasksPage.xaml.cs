@@ -47,7 +47,7 @@ public sealed partial class TasksPage : UserControl
             TaskItem? selected = null;
             _ = new DragOrder(List, () => (FrameworkElement)List.ItemsPanelRoot, Row, MoveRow)
             {
-                Started = () => selected = _open,
+                Started = _ => selected = _open,
                 // שחרור העכבר בוחר את השורה שנגררה. הבחירה חוזרת למה שהייתה
                 Ended = () => List.SelectedItem = selected,
             };

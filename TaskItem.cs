@@ -53,6 +53,8 @@ public sealed class Project
     public LockInfo? Lock { get; set; }
     /// <summary>בארכיון: לא בתפריט הצד, וכל מה שבו נשמר.</summary>
     public bool Archived { get; set; }
+    /// <summary>שם הקבוצה בתפריט הצד. null: בלי קבוצה.</summary>
+    public string? Group { get; set; }
 
     /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>
     [JsonIgnore] public bool KeepsDone => Recurring || Lock is not null;
@@ -63,4 +65,6 @@ public sealed class Board
 {
     public List<Project> Projects { get; set; } = [];
     public List<TaskItem> Tasks { get; set; } = [];
+    /// <summary>false: קובץ מלפני שהרשימות החוזרות עברו לשבת בין הפרויקטים. ראו TaskStore.Fix.</summary>
+    public bool OneList { get; set; }
 }

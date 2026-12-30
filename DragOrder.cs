@@ -42,8 +42,8 @@ internal sealed class DragOrder
     private bool[] _takes = [];
     private int _onto = -1;
     private bool _sinking;
-    // מהמרכז של שורה שמקבלת, בגבהים שלה: עד כאן הנגררת נעצרת לידה והשם שלה גלוי, ומכאן היא עוברת לצד השני
-    private const double Near = .7, Past = -.1;
+    // כמה מהגובה אפשר לרדת מתחת לשורה שמקבלת ועדיין להיכנס אליה. מכאן והלאה זה מקום רגיל, בין שורות
+    private const double Inside = .2;
 
     /// <summary>find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
     public DragOrder(UIElement host, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
@@ -135,26 +135,26 @@ internal sealed class DragOrder
             CompositionTarget.Rendering += Frame;
             Started?.Invoke(row);
         }
-        // כשבקצה שורה שמקבלת, אפשר להמשיך מעט הלאה כדי לעבור אותה
-        by = Math.Clamp(by, _tops[0] - _tops[_from] - (_takes[0] ? _heights[0] / 4 : 0), _tops[^1] + _heights[^1] - _tops[_from] - height + (_takes[^1] ? _heights[^1] / 4 : 0));
+        // כשהאחרונה מקבלת, אפשר להמשיך מעט הלאה כדי להניח אחריה ולא בתוכה
+        by = Math.Clamp(by, _tops[0] - _tops[_from], _tops[^1] + _heights[^1] - _tops[_from] - height + (_takes[^1] ? height / 2 : 0));
         // שורה מפנה מקום כשהקצה של הנגררת עובר את אמצעה. לפי האמצע של הנגררת אי אפשר היה להגיע למקום האחרון
         double top = _tops[_from] + by, bottom = top + height;
         double Middle(int i) => _tops[i] + _heights[i] / 2;
         var others = Enumerable.Range(0, _items.Count);
-        // המרחק מהמרכז של שורה שמקבלת. חיובי: הנגררת עוד לא עברה אותה
-        double Off(int i) => (top + height / 2 - Middle(i)) / _heights[i] * (i < _from ? 1 : -1);
-        bool Passed(int i) => _takes[i] ? Off(i) < Past : i > _from ? bottom > Middle(i) : top < Middle(i);
-        _to = _from + others.Count(i => i > _from && Passed(i)) - others.Count(i => i < _from && Passed(i));
-        var onto = -1;
-        for (var i = 0; i < _items.Count; i++) if (_takes[i] && Off(i) is >= Past and <= Near) onto = i;
+        _to = _from + others.Count(i => i > _from && bottom > Middle(i)) - others.Count(i => i < _from && top < Middle(i));
+        // הנגררת נכנסת לשורה שמעל המקום שהתפנה לה, ולכן שתיהן נראות במלואן, כמו פריט מתחת לכותרת שלו
+        var above = _to > _from ? _to : _to - 1;
+        var low = (top - Rest) / height;
+        // במקום שממנו יצאה היא נכנסת רק כשמושכים אותה לעבר השורה, אחרת חזרה למקום הייתה מעבירה אותה
+        var onto = above >= 0 && _takes[above] && (_to == _from ? low < -Inside : low < Inside) ? above : -1;
         if (onto != _onto)
         {
             if (_onto >= 0) Mark(_items[_onto], false);
             if (onto >= 0) Mark(_items[onto], true);
             _onto = onto;
         }
-        // מעל שורה שמקבלת הנגררת נעצרת לידה, כדי שיראו לאן היא נכנסת
-        Shift(_from, _targets[_from] = onto < 0 ? by : Middle(onto) + Near * _heights[onto] * (onto < _from ? 1 : -1) - height / 2 - _tops[_from]);
+        // תמיד צמודה לעכבר. עצירה ליד שורה שמקבלת נראית כתקיעה
+        Shift(_from, _targets[_from] = by);
         for (var i = 0; i < _items.Count; i++)
             if (i != _from)
                 _targets[i] = i > _from && i <= _to ? -height : i < _from && i >= _to ? height : 0;
@@ -182,14 +182,15 @@ internal sealed class DragOrder
         }
     }
 
-    // השורה שתקבל את הנגררת, בגוון עדין של צבע ההדגשה
+    // השורה שתקבל את הנגררת, בגוון עדין של צבע ההדגשה. אטומה, כי בסוף הנגררת נבלעת מתחתיה
     private static void Mark(FrameworkElement row, bool on)
     {
         if (row is not Control control) return;
         if (!on) { control.ClearValue(Control.BackgroundProperty); return; }
         var accent = (Windows.UI.Color)Application.Current.Resources["SystemAccentColor"];
-        accent.A = 70;
-        control.Background = new SolidColorBrush(accent);
+        var under = row.ActualTheme == ElementTheme.Dark ? 58 : 238;
+        byte Mix(byte part) => (byte)(under + (part - under) * .28);
+        control.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, Mix(accent.R), Mix(accent.G), Mix(accent.B)));
     }
 
     private void Released(object sender, PointerRoutedEventArgs args)
@@ -228,29 +229,21 @@ internal sealed class DragOrder
         Drag();
     }
 
+    // המקום שהתפנה לנגררת
+    private double Rest => _to > _from ? _tops[_to] + _heights[_to] - _heights[_from] : _tops[_to];
+
     // השורה נוחתת במקומה, ורק אז הסדר עצמו משתנה
     private void Drop()
     {
-        if (_onto >= 0)
-        {
-            var height = _heights[_from];
-            if (Stays?.Invoke(_items[_from]) == true)
-            {
-                // מיד אחרי השורה שקיבלה אותה
-                if (_onto > _from) (_to, _targets[_onto]) = (_onto, -height);
-            }
-            else
-            {
-                // נבלעת בשורה, והשאר סוגרות את הרווח
-                for (var i = 0; i < _items.Count; i++) _targets[i] = i > _from ? -height : 0;
-                _targets[_from] = _tops[_onto] - (_onto > _from ? height : 0) - _tops[_from];
-                _sinking = _settling = true;
-                return;
-            }
-        }
-        var rest = _to > _from ? _tops[_to] + _heights[_to] - _heights[_from] : _tops[_to];
-        _targets[_from] = rest - _tops[_from];
         _settling = true;
+        _targets[_from] = Rest - _tops[_from];
+        if (_onto < 0 || Stays?.Invoke(_items[_from]) == true) return;
+        // נבלעת בשורה שמעליה, והשאר סוגרות את הרווח
+        var height = _heights[_from];
+        for (var i = 0; i < _items.Count; i++) _targets[i] = i > _from ? -height : 0;
+        _targets[_from] = _tops[_onto] - (_onto > _from ? height : 0) - _tops[_from];
+        Canvas.SetZIndex(_items[_onto], 2);
+        _sinking = true;
     }
 
     // בכל פריים כל שורה מתקרבת ליעד שלה

@@ -25,6 +25,8 @@ internal sealed class DragOrder
     private int _from, _to;
     private double _start;
     private bool _pressed, _dragging, _settling;
+    // נבדק פעם אחת בגרירה, כי הבדיקה עצמה איטית
+    private double _ease;
 
     /// <summary>space: מה שהמיקומים נמדדים מולו. find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
     public DragOrder(UIElement host, Func<FrameworkElement> space, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
@@ -83,6 +85,7 @@ internal sealed class DragOrder
             // RenderTransform ולא Translation: על שורה של ListView ההזזה של Composition נכשלת
             _shifts = _items.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray();
             _targets = new double[_items.Count];
+            _ease = new UISettings().AnimationsEnabled ? .22 : 1;
             Canvas.SetZIndex(row, 1);
             Lift(row, true);
             CompositionTarget.Rendering += Frame;
@@ -136,12 +139,11 @@ internal sealed class DragOrder
     private void Frame(object? sender, object args)
     {
         var moving = false;
-        var ease = new UISettings().AnimationsEnabled ? .22 : 1;
         for (var i = 0; i < _shifts.Length; i++)
         {
             var left = _targets[i] - _shifts[i].Y;
             if (Math.Abs(left) < .5) _shifts[i].Y = _targets[i];
-            else { _shifts[i].Y += left * ease; moving = true; }
+            else { _shifts[i].Y += left * _ease; moving = true; }
         }
         if (!_settling || moving) return;
         var (from, to) = (_from, _to);

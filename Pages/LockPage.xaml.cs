@@ -15,13 +15,13 @@ public sealed partial class LockPage : UserControl
     private readonly Project _project;
     private readonly Action _opened;
 
-    public LockPage(Shell shell, Library library, Project project, Action opened)
+    public LockPage(Shell shell, Library library, Project project, Action opened, bool focus)
     {
         (_shell, _library, _project, _opened) = (shell, library, project, opened);
         InitializeComponent();
         Loaded += async (_, _) =>
         {
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Password.Focus(FocusState.Programmatic));
+            if (focus) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Password.Focus(FocusState.Programmatic));
             if (_project.Lock?.Hello is not null && await Hello.SupportedAsync()) HelloButton.Visibility = Visibility.Visible;
         };
     }

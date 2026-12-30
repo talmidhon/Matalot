@@ -2,13 +2,14 @@
   <!-- רשימה אחת: פרויקט, המטלות שבלי פרויקט, או הארכיון. ליד הרשימה נפתחות ההערות של המטלה שנבחרה. -->
   <Grid x:Name="Page" ColumnSpacing="12">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Grid.KeyboardAccelerators>
-      <KeyboardAccelerator Modifiers="Control" Key="Z" Invoked="Undo_Invoked"/>
-    </Grid.KeyboardAccelerators>
 
     <Grid RowSpacing="12">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <ComboBox x:Name="FilterBox" MinWidth="220" DisplayMemberPath="Name" AutomationProperties.Name="{kit:Word Key=archive.filter}" SelectionChanged="Filter_SelectionChanged" Visibility="Collapsed"/>
+      <!-- פרויקטים שבארכיון, מעל המטלות שהושלמו -->
+      <Border x:Name="ArchivedCard" Style="{StaticResource CardStyle}" Padding="4" Visibility="Collapsed">
+        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ArchivedRows"/></ScrollViewer>
+      </Border>
+      <ComboBox x:Name="FilterBox" Grid.Row="1" MinWidth="220" DisplayMemberPath="Name" AutomationProperties.Name="{kit:Word Key=archive.filter}" SelectionChanged="Filter_SelectionChanged" Visibility="Collapsed"/>
       <!-- ההערה הכללית של הפרויקט, תמיד בראש הדף. קבצים מצרפים מהמהדק או בגרירה, ומוסרים באיקס -->
       <StackPanel x:Name="ProjectCard" Spacing="8" AllowDrop="True" Background="Transparent" DragOver="Links_DragOver" Drop="Links_Drop" Visibility="Collapsed">
         <Grid ColumnSpacing="8">
@@ -33,7 +34,7 @@
       <local:WrapRow x:Name="TagRow" Grid.Row="2" Spacing="4" Visibility="Collapsed"/>
 
       <!-- הכרטיס ממלא את הגובה תמיד, ולכן רשימה ריקה ורשימה עם מטלה אחת נראות באותו גודל -->
-      <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="4">
+      <Border x:Name="ListCard" Grid.Row="3" Style="{StaticResource CardStyle}" Padding="4">
         <Grid>
           <ListView x:Name="List" SelectionMode="Single" SelectionChanged="List_SelectionChanged">
             <!-- בלי האנימציות המובנות: הן מעלימות לרגע את כל השורות. התנועה ב-Refresh -->

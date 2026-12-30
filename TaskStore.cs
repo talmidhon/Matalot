@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,14 +12,23 @@ public static class TaskStore
 
     private static readonly TasksJson Json = new(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    /// <summary>null: יש קובץ ואי אפשר לקרוא אותו, ולכן אסור לשמור עליו.</summary>
-    public static Board? Load()
+    /// <summary>
+    /// null: יש קובץ ואי אפשר לקרוא אותו, ולכן אסור לשמור עליו.
+    /// problem: הקובץ היה פגום, ומה נפתח במקומו. null כשהכול תקין.
+    /// </summary>
+    public static Board? Load(out string? problem)
     {
+        problem = null;
         try
         {
             if (!File.Exists(FilePath)) return new();
             var text = File.ReadAllText(FilePath);
-            if (!text.TrimStart().StartsWith('[')) return Fix(JsonSerializer.Deserialize(text, Json.Board));
+            if (!text.TrimStart().StartsWith('['))
+            {
+                var current = Fix(JsonSerializer.Deserialize(text, Json.Board) ?? throw new JsonException());
+                KeepDaily();
+                return current;
+            }
             // הקובץ של הגרסה הראשונה: רשימה בלבד. עותק נשמר בצד לפני שהמבנה משתנה
             var board = Fix(new() { Tasks = JsonSerializer.Deserialize(text, Json.ListTaskItem) ?? [] });
             File.Copy(FilePath, FilePath + ".v1", true);
@@ -28,8 +38,16 @@ public static class TaskStore
         {
             AppInfo.Log.Write("קובץ המטלות פגום", ex);
             // הקובץ הפגום נשמר בצד, כדי שהשמירה הבאה לא תמחק אותו
-            try { File.Copy(FilePath, $"{FilePath}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}"); return new(); }
+            try { File.Copy(FilePath, $"{FilePath}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}"); }
             catch (Exception copy) when (copy is IOException or UnauthorizedAccessException) { return null; }
+            foreach (var (day, path) in DailyCopies())
+            {
+                if (Read(path) is not { } board) continue;
+                problem = Say("main.recovered", ("date", HebrewDate.Text(day)));
+                return board;
+            }
+            problem = Say("main.damaged");
+            return new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -47,7 +65,43 @@ public static class TaskStore
         return board;
     }
 
-    public static bool Save(Board board) => Write(FilePath, board);
+    public static bool Save(Board board)
+    {
+        if (!Write(FilePath, board)) return false;
+        KeepDaily();
+        return true;
+    }
+
+    // ---- עותק יומי. עם סיומת json, כדי שאפשר יהיה לבחור אותו גם בשחזור מקובץ
+
+    private const string DailyName = "tasks-", DailyDate = "yyyy-MM-dd";
+    private const int DailyCount = 7;
+
+    /// <summary>העותקים היומיים, מהחדש לישן.</summary>
+    public static List<(DateOnly Day, string Path)> DailyCopies()
+    {
+        List<(DateOnly Day, string Path)> copies = [];
+        foreach (var path in Directory.GetFiles(Settings.DataDir, DailyName + "*.json"))
+            if (DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(path)[DailyName.Length..], DailyDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) copies.Add((day, path));
+        return [.. copies.OrderByDescending(c => c.Day)];
+    }
+
+    /// <summary>
+    /// עותק של הקובץ השמור, אחד לכל יום שבו השתמשו בתוכנה. נקרא רק כשהקובץ תקין.
+    /// again: גם כשכבר יש עותק מהיום, כדי שבסגירה יישמר מה שנוסף מאז.
+    /// </summary>
+    public static void KeepDaily(bool again = false)
+    {
+        try
+        {
+            var path = Path.Combine(Settings.DataDir, DailyName + DateTime.Now.ToString(DailyDate, CultureInfo.InvariantCulture) + ".json");
+            if (!File.Exists(FilePath) || !again && File.Exists(path)) return;
+            File.Copy(FilePath, path + ".new", true);
+            File.Move(path + ".new", path, true);
+            foreach (var old in DailyCopies().Skip(DailyCount)) File.Delete(old.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppInfo.Log.Write($"העותק היומי לא נשמר: {ex.GetType().Name}"); }
+    }
 
     /// <summary>כותב לקובץ זמני ומחליף, כדי שתקלה באמצע לא תפגע בקובץ הקיים.</summary>
     public static bool Write(string path, Board board)
@@ -86,13 +140,14 @@ public static class TaskStore
     /// <summary>עותקים ישנים שהתוכנה יצרה. נמחקים כשנועלים, כי התוכן בהם גלוי.</summary>
     public static void DeleteCopies()
     {
-        try
+        // בהתאמת התבניות של Windows גם הקובץ עצמו מתאים ל-"tasks.json.*", ולכן מדלגים עליו במפורש
+        var copies = Directory.GetFiles(Settings.DataDir, "tasks.json.*").Where(c => !Path.GetFileName(c).Equals("tasks.json", StringComparison.OrdinalIgnoreCase));
+        foreach (var copy in copies.Concat(Directory.GetFiles(Settings.DataDir, DailyName + "*.json.new")).Concat(DailyCopies().Select(c => c.Path)))
         {
-            // בהתאמת התבניות של Windows גם הקובץ עצמו מתאים ל-"tasks.json.*", ולכן מדלגים עליו במפורש
-            foreach (var copy in Directory.GetFiles(Settings.DataDir, "tasks.json.*"))
-                if (!Path.GetFileName(copy).Equals("tasks.json", StringComparison.OrdinalIgnoreCase)) File.Delete(copy);
+            // עותק אחד שתפוס לא משאיר את השאר
+            try { File.Delete(copy); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppInfo.Log.Write($"מחיקת עותק ישן נכשלה: {ex.GetType().Name}"); }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppInfo.Log.Write("מחיקת עותקים ישנים נכשלה", ex); }
     }
 
     public static byte[] Pack(LockedContent content) => JsonSerializer.SerializeToUtf8Bytes(content, Json.LockedContent);

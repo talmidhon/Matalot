@@ -1,0 +1,34 @@
+using System.Text.RegularExpressions;
+
+namespace Matalot;
+
+/// <summary>השמות של קישורים, לתצוגה ולחיפוש.</summary>
+internal static class Links
+{
+    /// <summary>כתובת אתר או קישור לתוכנה, כמו mailto. null: נתיב של קובץ או תיקייה.</summary>
+    public static Uri? Site(string text) => Uri.TryCreate(text, UriKind.Absolute, out var uri) && !uri.IsFile ? uri : null;
+
+    /// <summary>באתר: השם והנתיב. בקישור לתוכנה: סוף הנתיב בעברית קריאה, ובלעדיו או במזהה סתום שם התוכנה.</summary>
+    public static string SiteName(Uri site)
+    {
+        if (site.Scheme != Uri.UriSchemeHttp && site.Scheme != Uri.UriSchemeHttps)
+        {
+            var end = site.OriginalString.Contains("://") ? Readable(site.AbsolutePath.TrimEnd('/').Split('/')[^1]) : "";
+            // מזהה של שיחה לא אומר כלום למי שקורא, ולכן מוצג שם התוכנה
+            if (end.Length > 0 && !Regex.IsMatch(end, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}", RegexOptions.IgnoreCase)) return end;
+            return site.OriginalString.Contains("://") && Icons.NameFor(site.Scheme) is { } program ? program : site.OriginalString;
+        }
+        var host = site.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? site.Host[4..] : site.Host;
+        return host + Uri.UnescapeDataString(site.AbsolutePath).TrimEnd('/');
+    }
+
+    public static string Readable(string part) => Uri.UnescapeDataString(part.Replace('+', ' '));
+
+    /// <summary>השם שמוצג: השורה הראשונה של ההערה, ובלעדיה האתר או שם הקובץ.</summary>
+    public static string Name(string path, string? note)
+    {
+        if (!string.IsNullOrEmpty(note)) return note.Split('\n', '\r')[0];
+        if (Site(path) is { } site) return SiteName(site);
+        return Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
+    }
+}

@@ -51,6 +51,8 @@ public sealed class Project
     /// <summary>תמונה שמוצגת ליד ההערה. נשמר רק המיקום.</summary>
     public string? Picture { get; set; }
     public LockInfo? Lock { get; set; }
+    /// <summary>בארכיון: לא בתפריט הצד, וכל מה שבו נשמר.</summary>
+    public bool Archived { get; set; }
 
     /// <summary>מה שהושלם נשאר ברשימה. בנעול: כדי שלא יעבור לארכיון שפתוח לכל.</summary>
     [JsonIgnore] public bool KeepsDone => Recurring || Lock is not null;

@@ -70,11 +70,49 @@ public sealed partial class TasksPage : UserControl
         AddKey(VirtualKey.Enter, VirtualKeyModifiers.Control, task => _ = SetDoneAsync(task, !task.Done));
     }
 
+    // פעולות על פרויקט שבארכיון. התפריט והדפים שייכים לחלון
+    public Action<Project>? OpenProject { get; set; }
+    public Action<Project>? ReturnProject { get; set; }
+    public Action<Project>? DeleteProject { get; set; }
+
     private bool Keeps => _project?.KeepsDone == true;
 
     public bool Typing => NewBox.Text.Length > 0;
 
-    public void FocusNew() { if (!_archive) NewBox.Focus(FocusState.Programmatic); }
+    public void FocusNew()
+    {
+        if (_target is not null) Reveal();
+        else if (!_archive) NewBox.Focus(FocusState.Programmatic);
+    }
+
+    // תוצאת חיפוש שנפתחה כאן: המטלה או הקישור שמסמנים אחרי שהדף נטען
+    private SearchResult? _target;
+
+    public void Reveal(SearchResult target)
+    {
+        _target = target;
+        if (IsLoaded) Reveal();
+    }
+
+    private void Reveal()
+    {
+        var target = _target!;
+        _target = null;
+        if (target.Task is { } task && _shown.Contains(task))
+        {
+            List.SelectedItem = task;
+            List.ScrollIntoView(task);
+            List.UpdateLayout();
+            (List.ContainerFromItem(task) as Control)?.Focus(FocusState.Programmatic);
+        }
+        else if (target.Link is { } link && LinkRows.Children.OfType<Border>().Select(b => ((StackPanel)b.Child).Children[0] as Button).FirstOrDefault(b => (string?)b?.Tag == link) is { } chip)
+        {
+            chip.StartBringIntoView();
+            // המסגרת של המקלדת מסמנת איזה מהקישורים נמצא
+            chip.Focus(FocusState.Keyboard);
+        }
+        else FocusNew();
+    }
 
     // המטלה הפתוחה נשארת גם כשהתגית שלה הוחלפה, כדי שלא תיסגר באמצע עריכה
     private IEnumerable<TaskItem> Wanted() => _tag is null ? All() : All().Where(t => t.Tag == _tag || t == _open);
@@ -94,8 +132,10 @@ public sealed partial class TasksPage : UserControl
     {
         var choices = new List<Project> { new() { Id = "*", Name = Say("archive.all") }, new() { Id = "", Name = Say("app.name") } };
         choices.AddRange(_library.Board.Projects.Where(p => !p.KeepsDone));
+        _choices = [.. choices.Select(p => p.Name)];
+        var chosen = _filter ?? "*";
         FilterBox.ItemsSource = choices;
-        FilterBox.SelectedIndex = 0;
+        FilterBox.SelectedItem = choices.FirstOrDefault(p => p.Id == chosen) ?? choices[0];
         FilterBox.Visibility = Visibility.Visible;
     }
 
@@ -104,6 +144,52 @@ public sealed partial class TasksPage : UserControl
         if (FilterBox.SelectedItem is not Project chosen) return;
         _filter = chosen.Id == "*" ? null : chosen.Id;
         Refresh();
+    }
+
+    // השמות שבסינון, כדי לבנות אותו מחדש רק כשהם השתנו
+    private List<string> _choices = [];
+
+    /// <summary>השורות של הפרויקטים שבארכיון: לחיצה פותחת, ובקצה החזרה ומחיקה.</summary>
+    private void ShowArchived()
+    {
+        var projects = _library.Board.Projects.Where(p => p.Archived).ToList();
+        if (!projects.SequenceEqual(ArchivedRows.Children.OfType<Grid>().Select(r => (Project)r.Tag)))
+        {
+            ArchivedRows.Children.Clear();
+            foreach (var project in projects) ArchivedRows.Children.Add(ArchivedRow(project));
+        }
+        // הסינון הוא של המטלות, ולכן הפרויקטים מוצגים רק בלעדיו
+        ArchivedCard.Visibility = projects.Count > 0 && _filter is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Grid ArchivedRow(Project project)
+    {
+        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        name.Children.Add(new Viewbox { Width = 16, Height = 16, Child = MainWindow.IconOf(project) });
+        name.Children.Add(new TextBlock { Text = project.Name, TextTrimming = TextTrimming.CharacterEllipsis });
+        var open = new Button
+        {
+            Content = name, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 40,
+            BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        };
+        AutomationProperties.SetName(open, project.Name);
+        open.Click += (_, _) => OpenProject?.Invoke(project);
+
+        Button Side(string glyph, string key, Action<Project>? act)
+        {
+            var button = new Button { Style = (Style)Application.Current.Resources["QuietIconButtonStyle"], Content = new FontIcon { Glyph = glyph, FontSize = 14 }, IsEnabled = !_library.ReadOnly, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(button, $"{Say(key)}: {project.Name}");
+            ToolTipService.SetToolTip(button, Say(key));
+            button.Click += (_, _) => act?.Invoke(project);
+            return button;
+        }
+        var row = new Grid { Tag = project, ColumnSpacing = 4 };
+        foreach (var width in new[] { new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto }) row.ColumnDefinitions.Add(new() { Width = width });
+        var (back, delete) = (Side("\uE7A7", "archive.return", p => ReturnProject?.Invoke(p)), Side("\uE74D", project.Recurring ? "list.delete" : "project.delete", p => DeleteProject?.Invoke(p)));
+        Grid.SetColumn(back, 1);
+        Grid.SetColumn(delete, 2);
+        foreach (var part in new[] { open, back, delete }) row.Children.Add(part);
+        return row;
     }
 
     /// <summary>איפוס רשימה חוזרת: כל הסימונים יורדים.</summary>
@@ -120,6 +206,12 @@ public sealed partial class TasksPage : UserControl
     /// <summary>מעדכן רק את מה שהשתנה, ולכן הגלילה והבחירה נשארות והאנימציה נוגעת רק בשורה שזזה.</summary>
     public void Refresh()
     {
+        if (_archive)
+        {
+            ShowArchived();
+            // פרויקט שנוסף או נמחק
+            if (!_library.Board.Projects.Where(p => !p.KeepsDone).Select(p => p.Name).SequenceEqual(_choices.Skip(2))) { FillFilter(); return; }
+        }
         ShowTags();
         var places = Places();
         var wanted = Wanted().ToList();
@@ -143,6 +235,9 @@ public sealed partial class TasksPage : UserControl
         if (List.SelectedItem is null) Open(null);
         Empty.Text = Say(_archive ? "archive.empty" : "main.empty");
         Empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // כשבארכיון יש רק פרויקטים, אין מתחתיהם סינון ומסגרת ריקה
+        ListCard.Visibility = _shown.Count == 0 && ArchivedCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        if (_archive) FilterBox.Visibility = ListCard.Visibility;
         Glide(places);
     }
 
@@ -320,11 +415,9 @@ public sealed partial class TasksPage : UserControl
         else Refresh();
     }
 
-    private void Undo_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    /// <summary>אחרי ביטול פעולה: מציג את מה שחזר.</summary>
+    public void Undone()
     {
-        // בתוך שדה טקסט Ctrl+Z שייך לשדה
-        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox { Text.Length: > 0 }) return;
-        args.Handled = _library.Undo();
         Refresh();
         if (_open is not null) Fill(_open);
         if (_project is not null) { ShowLinks(); ShowPicture(); }
@@ -417,9 +510,19 @@ public sealed partial class TasksPage : UserControl
     {
         _filling = true;
         (TitleBox.Text, NoteBox.Text, TagBox.Text) = (task.Title, task.Note, task.Tag);
+        FillProjects();
+        _filling = false;
+    }
+
+    /// <summary>הפרויקטים שמוצעים למטלה הפתוחה.</summary>
+    public void FillProjects()
+    {
+        if (_open is not { } task) return;
+        _filling = true;
         var choices = new List<Project> { new() { Id = "", Name = Say("project.none") } };
         // פרויקט נעול לא מקבל מטלות, כי אין לתוכנה המפתח שלו
-        choices.AddRange(_library.Board.Projects.Where(p => !_library.IsLocked(p)));
+        // פרויקט שבארכיון מוצע רק למטלה שכבר שייכת לו
+        choices.AddRange(_library.Board.Projects.Where(p => !_library.IsLocked(p) && (!p.Archived || p.Id == task.ProjectId)));
         ProjectBox.ItemsSource = choices;
         ProjectBox.SelectedItem = choices.FirstOrDefault(p => p.Id == (task.ProjectId ?? "")) ?? choices[0];
         _filling = false;
@@ -452,7 +555,8 @@ public sealed partial class TasksPage : UserControl
         if (before == id) return;
         task.ProjectId = id;
         _library.Remember(() => task.ProjectId = before);
-        _library.Save();
+        // בעותקים הקודמים המטלה גלויה
+        if (chosen.Lock is not null) _library.SaveHidden(); else _library.Save();
         Refresh();
     }
 
@@ -487,12 +591,10 @@ public sealed partial class TasksPage : UserControl
         LinksScroll.Visibility = _project!.Links.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var path in _project!.Links)
         {
-            var site = Site(path);
-            var name = site is not null ? SiteName(site)
-                : Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } last ? last : path;
+            var site = Links.Site(path);
             // הערה מוצגת במקום השם: השורה הראשונה על הקישור, והכול בריחוף
             var note = _project.LinkNotes.GetValueOrDefault(path);
-            if (note is not null) name = note.Split('\n', '\r')[0];
+            var name = Links.Name(path, note);
             // האייקון ש-Windows נותן לקובץ, כמו בסייר. עד שהוא נטען מוצג סמל כללי
             var icon = new Grid { Width = 16, Height = 16 };
             icon.Children.Add(new FontIcon { Glyph = site is not null ? "\uE774" : Directory.Exists(path) ? "\uE8B7" : "\uE8A5", FontSize = 14 });
@@ -507,10 +609,10 @@ public sealed partial class TasksPage : UserControl
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             content.Children.Add(icon);
             content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
-            var open = new Button { Content = content, Padding = new(8, 4, 4, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            var open = new Button { Content = content, Padding = new(8, 4, 4, 4), BorderThickness = default, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Tag = path };
             AutomationProperties.SetName(open, name);
             // בקישור לתוכנה העברית מקודדת, ובריחוף היא מוצגת קריאה
-            var full = site is null || site.Scheme.StartsWith("http") ? path : Readable(path);
+            var full = site is null || site.Scheme.StartsWith("http") ? path : Links.Readable(path);
             ToolTipService.SetToolTip(open, note is null ? full : $"{note}\n{full}");
             open.ContextRequested += (sender, args) =>
             {
@@ -549,9 +651,6 @@ public sealed partial class TasksPage : UserControl
         _library.Save();
     }
 
-    /// <summary>כתובת אתר או קישור לתוכנה, כמו mailto. null: נתיב של קובץ או תיקייה.</summary>
-    private static Uri? Site(string text) => Uri.TryCreate(text, UriKind.Absolute, out var uri) && !uri.IsFile ? uri : null;
-
     /// <summary>מה שמוקלד בלי סוג קישור מקבל https. null: אין מה להוסיף.</summary>
     private static string? Typed(string text)
     {
@@ -559,26 +658,10 @@ public sealed partial class TasksPage : UserControl
         if (text.Length == 0 || text.Any(char.IsWhiteSpace)) return null;
         if (Uri.TryCreate(text, UriKind.Absolute, out var file) && file.IsFile) return file.LocalPath;
         // לפני הנקודתיים אין נקודה בסוג קישור, ויש בשם אתר שאחריו מספר שער
-        if (text.Contains("://") || Regex.IsMatch(text, "^(?!localhost:)[a-z][a-z0-9+-]+:", RegexOptions.IgnoreCase)) return Site(text) is null ? null : text;
+        if (text.Contains("://") || Regex.IsMatch(text, "^(?!localhost:)[a-z][a-z0-9+-]+:", RegexOptions.IgnoreCase)) return Links.Site(text) is null ? null : text;
         var full = "https://" + text;
-        return Site(full) is { } uri && (uri.Host.Contains('.') || uri.Host == "localhost") ? full : null;
+        return Links.Site(full) is { } uri && (uri.Host.Contains('.') || uri.Host == "localhost") ? full : null;
     }
-
-    /// <summary>באתר: השם והנתיב. בקישור לתוכנה: סוף הנתיב בעברית קריאה, ובלעדיו או במזהה סתום שם התוכנה.</summary>
-    private static string SiteName(Uri site)
-    {
-        if (site.Scheme != Uri.UriSchemeHttp && site.Scheme != Uri.UriSchemeHttps)
-        {
-            var end = site.OriginalString.Contains("://") ? Readable(site.AbsolutePath.TrimEnd('/').Split('/')[^1]) : "";
-            // מזהה של שיחה לא אומר כלום למי שקורא, ולכן מוצג שם התוכנה
-            if (end.Length > 0 && !Regex.IsMatch(end, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}", RegexOptions.IgnoreCase)) return end;
-            return site.OriginalString.Contains("://") && Icons.NameFor(site.Scheme) is { } program ? program : site.OriginalString;
-        }
-        var host = site.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? site.Host[4..] : site.Host;
-        return host + Uri.UnescapeDataString(site.AbsolutePath).TrimEnd('/');
-    }
-
-    private static string Readable(string part) => Uri.UnescapeDataString(part.Replace('+', ' '));
 
     private static async Task ShowIconAsync(Grid place, string path)
     {
@@ -624,7 +707,7 @@ public sealed partial class TasksPage : UserControl
 
     private void OpenLink(string path)
     {
-        if (Site(path) is null && !File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
+        if (Links.Site(path) is null && !File.Exists(path) && !Directory.Exists(path)) { _shell.ShowProblem(Say("link.missing")); return; }
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (Exception ex) when (ex is Win32Exception or IOException)
         {

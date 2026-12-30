@@ -24,6 +24,9 @@ internal static class ProjectIcons
         "\uE719", "\uE7BF", "\uE734", "\uEB51", "\uE7C1", "\uE91B", "\uE90F", "\uE8FD",
     ];
 
+    // תמונה שכבר נטענה מוצגת מיד. בלי זה האייקונים נעלמים לרגע כשהשורות בתפריט מחליפות מקום
+    private static readonly Dictionary<string, BitmapImage> Loaded = [];
+
     public static string Of(string glyph) => Symbol + glyph;
 
     /// <summary>fallback: הסמל כשלא נבחר אייקון, או כשהשמור פגום.</summary>
@@ -31,11 +34,13 @@ internal static class ProjectIcons
     {
         if (icon?.StartsWith(Picture, StringComparison.Ordinal) == true)
         {
+            if (Loaded.TryGetValue(icon, out var ready)) return new ImageIcon { Source = ready };
             var data = new byte[icon.Length];
             if (Convert.TryFromBase64String(icon[Picture.Length..], data, out var length))
             {
                 var source = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = 20 };
                 _ = source.SetSourceAsync(new MemoryStream(data, 0, length).AsRandomAccessStream());
+                Loaded[icon] = source;
                 return new ImageIcon { Source = source };
             }
         }

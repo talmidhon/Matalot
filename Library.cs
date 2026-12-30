@@ -14,7 +14,8 @@ public sealed class Library
     public Library(Shell shell)
     {
         _shell = shell;
-        var saved = TaskStore.Load();
+        var saved = TaskStore.Load(out var damaged);
+        Damaged = damaged;
         Board = saved ?? new();
         ReadOnly = saved is null;
         _later.Tick += (_, _) => Save();
@@ -23,6 +24,8 @@ public sealed class Library
     public Board Board { get; }
     /// <summary>קובץ שלא נקרא לא נדרס: אין שינויים עד להפעלה מחדש.</summary>
     public bool ReadOnly { get; private set; }
+    /// <summary>הודעה על קובץ שהיה פגום. נשארת על המסך עד שסוגרים אותה.</summary>
+    public string? Damaged { get; }
     public bool Pending => _later.IsEnabled;
 
     // ---- נעילה
@@ -41,7 +44,7 @@ public sealed class Library
                 var content = new LockedContent { Note = p.Note, Links = p.Links, LinkNotes = p.LinkNotes, Picture = p.Picture, Tasks = Board.Tasks.Where(t => t.ProjectId == p.Id).ToList() };
                 (info.Iv, info.Tag, info.Data) = Cipher.Encrypt(key, TaskStore.Pack(content));
             }
-            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Icon = p.Icon, Lock = info };
+            return new Project { Id = p.Id, Name = p.Name, Recurring = p.Recurring, Icon = p.Icon, Archived = p.Archived, Lock = info };
         }).ToList();
         return new() { Projects = projects, Tasks = Board.Tasks.Where(t => t.ProjectId is null || !sealedIds.Contains(t.ProjectId)).ToList() };
     }
@@ -52,8 +55,15 @@ public sealed class Library
         project.Lock = new() { Salt = salt, Hello = hello };
         _keys[project.Id] = key;
         _undo.Clear();
-        Save();
+        SaveHidden();
+    }
+
+    /// <summary>שמירה אחרי שתוכן גלוי עבר לפרויקט נעול. העותקים הקודמים נמחקים, ובמקומם נשמר עותק מוצפן.</summary>
+    public void SaveHidden()
+    {
+        var saved = Save();
         TaskStore.DeleteCopies();
+        if (saved) TaskStore.KeepDaily();
     }
 
     public void Unlock(Project project, byte[] key)
@@ -103,7 +113,7 @@ public sealed class Library
         foreach (var task in Board.Tasks)
             if (task.ProjectId is { } id && Board.Projects.All(p => p.Id != id)) task.ProjectId = null;
         var saved = TaskStore.Save(Snapshot());
-        if (saved) _shell.Problem.IsOpen = false;
+        if (saved) { if (Damaged is null || _shell.Problem.Title != Damaged) _shell.Problem.IsOpen = false; }
         else _shell.ShowProblem(Say("main.save.failed"));
         return saved;
     }
@@ -128,6 +138,14 @@ public sealed class Library
 
     public void Flush() { if (Pending) Save(); }
 
+    /// <summary>בסגירת התוכנה: העותק של היום כולל גם את מה שנוסף מאז הבוקר.</summary>
+    public void Close()
+    {
+        Flush();
+        // שמירה שנכשלה משאירה את הקובץ הקודם, והוא תקין
+        if (!ReadOnly) TaskStore.KeepDaily(true);
+    }
+
     public void Remember(Action undo) => _undo.Push(undo);
 
     public bool Undo()
@@ -145,6 +163,16 @@ public sealed class Library
         foreach (var r in removed) Board.Tasks.Remove(r.Task);
         Remember(() => { foreach (var r in removed) Board.Tasks.Insert(Math.Min(r.At, Board.Tasks.Count), r.Task); });
         Save();
+    }
+
+    /// <summary>לארכיון או חזרה ממנו. show: מעדכן את המסך, גם אחרי ביטול הפעולה.</summary>
+    public void SetArchived(Project project, bool archived, Action show)
+    {
+        project.Archived = archived;
+        Save();
+        show();
+        // אחרי עדכון המסך: יציאה מפרויקט נעול מוחקת את הפעולות שאפשר לבטל
+        Remember(() => { project.Archived = !archived; show(); });
     }
 
     public void SetDone(TaskItem task, bool done)

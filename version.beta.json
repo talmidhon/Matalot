@@ -1,15 +1,19 @@
 {
-  "latest_version": "2.1.1.1",
-  "download_url": "https://github.com/talmidhon/Matalot/releases/download/v2.1.1.1/Matalot_Setup.exe",
-  "sha256": "8E6E65771F48216D011E9510D803DFE75C18F45CDCBAC03C4239FAF5F8CAE36A",
+  "latest_version": "2.1.1.2",
+  "download_url": "https://github.com/talmidhon/Matalot/releases/download/v2.1.1.2/Matalot_Setup.exe",
+  "sha256": "AFB66220D58379E01449330F96BAEAE04935BF7254A8206EE441E845F10686E1",
   "message": "",
   "title": "",
-  "whats_new": "* לחיצה מחוץ לתמונה סוגרת אותה\n* העתקת קישור ושינוי השם שלו, בלחיצה ימנית\n* תוקן: התמונה של הפרויקט הוצגה חתוכה",
+  "whats_new": "* תוקן: לחיצה מחוץ לתמונה סוגרת אותה\n* \"מה חדש\" בהודעת העדכון מוצג כרשימת תבליטים",
   "button_text": "",
   "button_url": "",
   "is_critical": false,
   "rules": [],
   "history": [
+    {
+      "version": "2.1.1.2",
+      "text": "* תוקן: לחיצה מחוץ לתמונה סוגרת אותה\n* \"מה חדש\" בהודעת העדכון מוצג כרשימת תבליטים"
+    },
     {
       "version": "2.1.1.1",
       "text": "* לחיצה מחוץ לתמונה סוגרת אותה\n* העתקת קישור ושינוי השם שלו, בלחיצה ימנית\n* תוקן: התמונה של הפרויקט הוצגה חתוכה"

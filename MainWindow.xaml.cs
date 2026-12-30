@@ -2,7 +2,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 using Windows.System;
@@ -629,19 +628,10 @@ public sealed partial class MainWindow : Window
         if (project.Lock is null) menu.Add("lock.set", !_library.ReadOnly, () => _ = SetLockAsync(project));
         else menu.Add("lock.remove", !_library.ReadOnly, () => _ = RemoveLockAsync(project));
         AddGroupChoice(menu, project);
-        menu.Add("link.copy", true, () => CopyLink(project));
+        menu.Add("link.copy", true, () => Links.Copy(AppLink.For(project)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Add("archive.move", !_library.ReadOnly, () => ArchiveProject(project));
         return menu;
-    }
-
-    private static void CopyLink(Project project)
-    {
-        var data = new DataPackage();
-        data.SetText(AppLink.For(project));
-        try { Clipboard.SetContent(data); Clipboard.Flush(); }
-        // הלוח תפוס על ידי תוכנה אחרת
-        catch (System.Runtime.InteropServices.COMException ex) { AppInfo.Log.Write($"העתקת הקישור נכשלה: {ex.HResult:X8}"); }
     }
 
     /// <summary>סמל מהרשימה, קובץ (תמונה, ico או תוכנה), או חזרה לרגיל.</summary>

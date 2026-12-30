@@ -85,9 +85,9 @@
           <!-- פרטי הפרויקט: תמונה, הערה כללית, ההערות עם השם והקישורים. סדר: גרירה -->
           <ScrollViewer x:Name="ProjectPanel" Grid.RowSpan="2" Margin="0,0,-12,0" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
             <StackPanel Spacing="12">
-              <!-- לחיצה פותחת את התמונה בשלמותה -->
-              <Button x:Name="PictureButton" Padding="0" BorderThickness="0" CornerRadius="6" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="Picture_Click" ContextRequested="Picture_Menu" AutomationProperties.Name="{kit:Word Key=picture}" Visibility="Collapsed">
-                <Border Height="130"><Border.Background><ImageBrush x:Name="PictureImage" Stretch="UniformToFill"/></Border.Background></Border>
+              <!-- מוצגת כולה, ולחיצה מגדילה אותה -->
+              <Button x:Name="PictureButton" Padding="0" BorderThickness="0" CornerRadius="6" HorizontalAlignment="Center" Click="Picture_Click" ContextRequested="Picture_Menu" AutomationProperties.Name="{kit:Word Key=picture}" Visibility="Collapsed">
+                <Image x:Name="PictureImage" Stretch="Uniform" MaxHeight="220"/>
               </Button>
               <!-- נראית כטקסט, והמסגרת מופיעה בריחוף ובכתיבה -->
               <TextBox x:Name="ProjectNoteBox" AcceptsReturn="True" TextWrapping="Wrap" Padding="7,6,7,6" MaxHeight="190" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=project.note}" AutomationProperties.Name="{kit:Word Key=project.note}" TextChanged="ProjectNote_TextChanged">

@@ -813,7 +813,7 @@ public sealed partial class TasksPage : UserControl
         foreach (var path in _project!.Links)
         {
             var site = Links.Site(path);
-            // הערה מוצגת במקום השם: השורה הראשונה על הקישור, והכול בריחוף
+            // שם שנכתב לקישור. אם יש בו כמה שורות, הראשונה מוצגת והכול בריחוף
             var note = _project.LinkNotes.GetValueOrDefault(path);
             var name = Links.Name(_library.Board, path, note);
             var target = Links.Project(_library.Board, path);
@@ -837,7 +837,8 @@ public sealed partial class TasksPage : UserControl
             open.ContextRequested += (sender, args) =>
             {
                 var menu = Menus.New();
-                menu.Add("link.note", !_library.ReadOnly, () => _ = EditNoteAsync(path));
+                menu.Add("link.copy", true, () => Links.Copy(path));
+                menu.Add("link.rename", !_library.ReadOnly, () => _ = RenameLinkAsync(path));
                 if (_project!.Links.IndexOf(path) > 0) menu.Add("link.first", !_library.ReadOnly, () => { MoveLink(_project!.Links.IndexOf(path), 0); ShowLinks(); });
                 menu.Add("link.remove", !_library.ReadOnly, () => RemoveLink(path));
                 args.Handled = true;
@@ -1047,7 +1048,7 @@ public sealed partial class TasksPage : UserControl
         // תמונה שנמחקה או הועברה לא מוצגת, והמיקום נשאר שמור
         var there = path is not null && File.Exists(path);
         PictureButton.Visibility = there ? Visibility.Visible : Visibility.Collapsed;
-        PictureImage.ImageSource = there ? new BitmapImage(new Uri(path!)) { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = 400 } : null;
+        PictureImage.Source = there ? new BitmapImage(new Uri(path!)) { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = 400 } : null;
         if (there) ToolTipService.SetToolTip(PictureButton, path);
     }
 
@@ -1089,7 +1090,15 @@ public sealed partial class TasksPage : UserControl
         var dialog = _shell.NewDialog("", "", Say("kit.close"));
         (dialog.Title, dialog.Content, dialog.PrimaryButtonText) = (null, picture, Say("picture.open"));
         (dialog.Resources["ContentDialogMaxWidth"], dialog.Resources["ContentDialogMaxHeight"]) = (room.Width - 48, room.Height - 48);
+        dialog.Opened += (_, _) => CloseOutside(dialog);
         if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) OpenLink(path);
+    }
+
+    /// <summary>לחיצה על הרקע הכהה שסביב החלון סוגרת אותו. הרקע הוא חלון קופץ נפרד.</summary>
+    private static void CloseOutside(ContentDialog dialog)
+    {
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(dialog.XamlRoot))
+            if (popup.Child is Microsoft.UI.Xaml.Shapes.Rectangle back) back.Tapped += (_, _) => dialog.Hide();
     }
 
     private void Picture_Click(object sender, RoutedEventArgs args)
@@ -1113,15 +1122,11 @@ public sealed partial class TasksPage : UserControl
         if (await picker.PickSingleFolderAsync() is { } folder) AddLinks([folder.Path]);
     }
 
-    private static TextBox NoteField(string text) => new()
-    {
-        Text = text, PlaceholderText = Say("link.note"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-        MinWidth = 320, MaxHeight = 120, MaxLength = 500,
-    };
-
-    private void SetNote(string path, string text)
+    /// <summary>השם נשמר ב-LinkNotes. ריק, או השם הרגיל של הקישור: בלי שם משלו.</summary>
+    private void SetLinkName(string path, string text)
     {
         var (notes, note) = (_project!.LinkNotes, text.Trim());
+        if (note == Links.Name(_library.Board, path, null)) note = "";
         var before = notes.GetValueOrDefault(path);
         if (note == (before ?? "")) return;
         if (note.Length > 0) notes[path] = note; else notes.Remove(path);
@@ -1130,15 +1135,18 @@ public sealed partial class TasksPage : UserControl
         ShowLinks();
     }
 
-    private async Task EditNoteAsync(string path)
+    private async Task RenameLinkAsync(string path)
     {
         if (_shell.Asking) return;
-        var box = NoteField(_project!.LinkNotes.GetValueOrDefault(path) ?? "");
-        AutomationProperties.SetName(box, Say("link.note"));
+        var (usual, name) = (Links.Name(_library.Board, path, null), _project!.LinkNotes.GetValueOrDefault(path));
+        // שדה של שורה אחת חותך את השאר, ולכן מה שנכתב בגרסה קודמת בכמה שורות נפתח בכמה שורות
+        var lines = name?.AsSpan().IndexOfAny('\r', '\n') >= 0;
+        var box = new TextBox { AcceptsReturn = lines, TextWrapping = lines ? TextWrapping.Wrap : TextWrapping.NoWrap, MinWidth = 320, MaxHeight = 120, MaxLength = 500, PlaceholderText = usual, Text = name ?? usual };
+        AutomationProperties.SetName(box, Say("name"));
         Carets.AtEnd(box);
-        var dialog = _shell.NewDialog(Say("link.note"), "", Say("kit.cancel"));
+        var dialog = _shell.NewDialog(Say("link.rename"), "", Say("kit.cancel"));
         (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton) = (box, Say("save"), ContentDialogButton.Primary);
-        if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) SetNote(path, box.Text);
+        if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) SetLinkName(path, box.Text);
     }
 
     private async Task AddSiteAsync()
@@ -1146,12 +1154,12 @@ public sealed partial class TasksPage : UserControl
         if (_shell.Asking) return;
         var box = new TextBox { PlaceholderText = Say("link.site"), MinWidth = 320 };
         var dialog = _shell.NewDialog(Say("link.site"), "", Say("kit.cancel"));
-        var note = NoteField("");
-        Carets.AtEnd(box, note);
-        AutomationProperties.SetName(note, Say("link.note"));
+        var name = new TextBox { PlaceholderText = Say("name"), MaxLength = 500 };
+        Carets.AtEnd(box, name);
+        AutomationProperties.SetName(name, Say("name"));
         var fields = new StackPanel { Spacing = 8 };
         fields.Children.Add(box);
-        fields.Children.Add(note);
+        fields.Children.Add(name);
         (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton, dialog.IsPrimaryButtonEnabled) = (fields, Say("main.add"), ContentDialogButton.Primary, false);
         AutomationProperties.SetName(box, Say("link.site"));
         box.TextChanged += (_, _) =>
@@ -1180,7 +1188,7 @@ public sealed partial class TasksPage : UserControl
         if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary && Typed(box.Text) is { } address)
         {
             AddLinks([address]);
-            if (note.Text.Trim().Length > 0) SetNote(address, note.Text);
+            if (name.Text.Trim().Length > 0) SetLinkName(address, name.Text);
         }
     }
 

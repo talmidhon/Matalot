@@ -10,6 +10,7 @@ public sealed partial class TaskItem : INotifyPropertyChanged
 {
     private string _title = "", _note = "", _tag = "";
     private bool _done;
+    private DateOnly? _due;
 
     /// <summary>לזיהוי המטלה בשינוי שמגיע מבחוץ.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -19,20 +20,35 @@ public sealed partial class TaskItem : INotifyPropertyChanged
     public string Tag { get => _tag; set { _tag = value ?? ""; Changed(); } }
     public bool Done { get => _done; set { _done = value; Changed(); } }
     public DateTimeOffset? DoneAt { get; set; }
+    /// <summary>null: בלי תאריך. נשמר תמיד לועזי, למשל 2027-01-05.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? Due { get => _due; set { _due = value; Changed(); } }
     /// <summary>null: לא שייכת לפרויקט.</summary>
     public string? ProjectId { get; set; }
 
-    /// <summary>השורה הראשונה של ההערה, מתחת לשם. בארכיון: שם הפרויקט.</summary>
-    [JsonIgnore] public string Detail => Where.Length > 0 ? Where : Note.Split('\r', '\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
+    /// <summary>השורה הראשונה של ההערה, מתחת לשם. בארכיון וב"היום": שם הפרויקט.</summary>
+    [JsonIgnore] public string Detail => Where.Length > 0 || InToday ? Where : Note.Split('\r', '\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
     [JsonIgnore] public string Where { get; set; } = "";
+    /// <summary>מוצגת בדף "היום".</summary>
+    [JsonIgnore] public bool InToday { get; set; }
     [JsonIgnore] public Visibility DetailPart => Detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     [JsonIgnore] public Visibility TagPart => Tag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    // כשהמטלה הושלמה התאריך כבר לא אומר דבר, ובדף "היום" המילה "היום" כבר בכותרת
+    [JsonIgnore] public string DueText => Due is { } day && !Done && !(InToday && day == Dates.Today) ? Dates.Near(day) : "";
+    [JsonIgnore] public Visibility DuePart => DueText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     [JsonIgnore] public TextDecorations Lines => Done ? TextDecorations.Strikethrough : TextDecorations.None;
     [JsonIgnore] public double Fade => Done ? 0.55 : 1;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     // שם ריק: כל השדות, כולל אלה שנגזרים מהם
     public void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
+}
+
+/// <summary>חלק של הרשימה, עם כותרת. בדף "היום" יש שניים.</summary>
+public sealed partial class Section(string name) : System.Collections.ObjectModel.ObservableCollection<TaskItem>
+{
+    public string Name { get; } = name;
+    public Visibility HeaderPart => Name.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 
 public sealed class Project

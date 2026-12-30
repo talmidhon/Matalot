@@ -6,7 +6,9 @@
         <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" PlaceholderText="{kit:Word Key=search}" AutomationProperties.Name="{kit:Word Key=search}" TextChanged="Search_TextChanged" QuerySubmitted="Search_QuerySubmitted" PreviewKeyDown="Search_PreviewKeyDown"/>
       </NavigationView.AutoSuggestBox>
       <NavigationView.MenuItems>
-        <NavigationViewItem x:Name="TasksItem" Content="{kit:Word Key=app.name}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <!-- מופיע רק כשיש מטלה עם תאריך -->
+        <NavigationViewItem x:Name="TodayItem" Content="{kit:Word Key=date.today}" Visibility="Collapsed"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8D1;"/></NavigationViewItem.Icon></NavigationViewItem>
+        <NavigationViewItem x:Name="TasksItem" Content="{kit:Word Key=main.general}"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8FD;"/></NavigationViewItem.Icon></NavigationViewItem>
         <NavigationViewItemHeader Content="{kit:Word Key=projects}"/>
         <NavigationViewItem x:Name="NewProjectItem" Content="{kit:Word Key=project.new}" SelectsOnInvoked="False"><NavigationViewItem.Icon><FontIcon Glyph="&#xE710;"/></NavigationViewItem.Icon></NavigationViewItem>
       </NavigationView.MenuItems>

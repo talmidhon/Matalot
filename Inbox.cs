@@ -4,7 +4,7 @@ namespace Matalot;
 /// שינויים מבחוץ: תוכנה או סקריפט מניחים קובץ json בתיקייה inbox שבתיקיית הנתונים, במבנה של קובץ גיבוי,
 /// והתוכנה קולטת אותו, גם כשהיא פתוחה. כך רק התוכנה כותבת לקובץ הנתונים.
 /// פרויקט חדש נוסף. בפרויקט קיים (לפי Id) מתעדכנים רק אייקון, תמונה וקבוצה שנשלחו, ומתווספים קישורים שאין.
-/// מטלה חדשה נוספת. במטלה קיימת (לפי Id) מתעדכן הסימון, ושם, הערה, תגית ופרויקט כשנשלחו.
+/// מטלה חדשה נוספת. במטלה קיימת (לפי Id) מתעדכן הסימון, ושם, הערה, תגית, תאריך ופרויקט כשנשלחו.
 /// פרויקט שבארכיון מתעדכן ונשאר בארכיון. שום דבר לא נמחק, ופרויקט נעול והמטלות שלו לא משתנים.
 /// </summary>
 internal sealed class Inbox : IDisposable
@@ -76,6 +76,7 @@ internal sealed class Inbox : IDisposable
             if (from.Title.Trim().Length > 0 && from.Title != task.Title) (task.Title, touched) = (from.Title, true);
             if (from.Note.Length > 0 && from.Note != task.Note) (task.Note, touched) = (from.Note, true);
             if (from.Tag.Length > 0 && from.Tag != task.Tag) (task.Tag, touched) = (from.Tag, true);
+            if (from.Due is not null && from.Due != task.Due) (task.Due, touched) = (from.Due, true);
             if (home is not null && home.Id != task.ProjectId) (task.ProjectId, touched) = (home.Id, true);
             if (touched) tasks.Add(task);
         }

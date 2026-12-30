@@ -6,7 +6,12 @@ namespace Matalot;
 public sealed class AppSettings
 {
     public ElementTheme Theme { get; set; }
+    /// <summary>תאריכים לועזיים. אחרת עבריים.</summary>
+    public bool Gregorian { get; set; }
     public bool PaneClosed { get; set; }
+    /// <summary>הרשימה שהתוכנה נפתחת עליה: מזהה של פרויקט, או Today. ריק: המטלות הכלליות.</summary>
+    public string LastList { get; set; } = "";
+    public const string Today = "*today";
     /// <summary>שמות הקבוצות שסגורות בתפריט הצד.</summary>
     public List<string> ClosedGroups { get; set; } = [];
     /// <summary>המשתמש הקטין את החלון, ולכן הוא לא נפתח מוגדל.</summary>

@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -5,12 +6,30 @@ using Windows.UI.Core;
 
 namespace Matalot;
 
-/// <summary>חץ למעלה בשורה הראשונה מגיע לתחילת הטקסט, וחץ למטה בשורה האחרונה לסופו. בין השורות השדה זז לבד.</summary>
+/// <summary>מקום הסמן בשדות הטקסט. חץ למעלה בשורה הראשונה מגיע לתחילת הטקסט, וחץ למטה בשורה האחרונה לסופו. בין השורות השדה זז לבד.</summary>
 internal static class Carets
 {
     public static void Attach(params TextBox[] boxes)
     {
         foreach (var box in boxes) box.PreviewKeyDown += Pressed;
+    }
+
+    /// <summary>
+    /// בכניסה לשדה הסמן בסוף הטקסט, כדי שאפשר יהיה להמשיך לכתוב. בלי זה הוא בהתחלה.
+    /// לחיצה של העכבר נשארת במקום שלחצו, וחזרה מחלון אחר לא מזיזה את הסמן.
+    /// </summary>
+    public static void AtEnd(params UIElement[] fields)
+    {
+        foreach (var field in fields)
+        {
+            var entering = false;
+            field.GettingFocus += (_, args) => entering = args.FocusState != FocusState.Pointer;
+            field.GotFocus += (_, args) =>
+            {
+                if (entering && args.OriginalSource is TextBox { SelectionStart: 0, SelectionLength: 0 } box) box.Select(box.Text.Length, 0);
+                entering = false;
+            };
+        }
     }
 
     private static void Pressed(object sender, KeyRoutedEventArgs args)

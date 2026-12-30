@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
@@ -13,6 +12,7 @@ using WinRT.Interop;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.System;
@@ -26,8 +26,10 @@ public sealed partial class TasksPage : UserControl
     private readonly Library _library;
     private readonly Project? _project;
     private readonly nint _window;
-    private readonly bool _archive;
-    private readonly ObservableCollection<TaskItem> _shown = [];
+    private readonly bool _archive, _today;
+    private readonly Section _shown = new("");
+    // רק ב"היום": מה שמתחת לכותרת "בקרוב"
+    private readonly Section _soon = new(Say("today.soon"));
     private static readonly string[] Pictures = [".png", ".jpg", ".jpeg", ".bmp", ".gif"];
     private TaskItem? _open;
     private bool _filling;
@@ -36,13 +38,20 @@ public sealed partial class TasksPage : UserControl
     // null: בלי סינון לפי תגית
     private string? _tag;
 
-    public TasksPage(Shell shell, Library library, Project? project, bool archive, nint window)
+    public TasksPage(Shell shell, Library library, Project? project, bool archive, nint window, bool today = false)
     {
-        (_shell, _library, _project, _archive, _window) = (shell, library, project, archive, window);
+        (_shell, _library, _project, _archive, _window, _today) = (shell, library, project, archive, window, today);
         InitializeComponent();
-        List.ItemsSource = _shown;
-        // גרירה משנה את הסדר. בארכיון הסדר לפי זמן ההשלמה
-        if (!archive && !library.ReadOnly)
+        if (today)
+        {
+            List.GroupStyle.Add((GroupStyle)Resources["Sections"]);
+            // אחרת המטלה הראשונה נבחרת לבד
+            List.IsSynchronizedWithCurrentItem = false;
+            List.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = new List<Section> { _shown, _soon } }.View;
+        }
+        else List.ItemsSource = _shown;
+        // גרירה משנה את הסדר. בארכיון הסדר לפי זמן ההשלמה, וב"היום" לפי התאריך
+        if (!archive && !today && !library.ReadOnly)
         {
             TaskItem? selected = null;
             _ = new DragOrder(List, () => (FrameworkElement)List.ItemsPanelRoot, Row, MoveRow)
@@ -54,6 +63,8 @@ public sealed partial class TasksPage : UserControl
         }
         List.ContextRequested += Menu_Requested;
         Carets.Attach(NewBox, TitleBox, NoteBox, ProjectNoteBox);
+        Carets.AtEnd(NewBox, TitleBox, NoteBox, ProjectNoteBox, TagBox);
+        DatePart.Visibility = archive ? Visibility.Collapsed : Visibility.Visible;
         AddRow.Visibility = archive ? Visibility.Collapsed : Visibility.Visible;
         if (library.ReadOnly) Page.IsHitTestVisible = false;
         if (archive) FillFilter();
@@ -98,7 +109,7 @@ public sealed partial class TasksPage : UserControl
     {
         var target = _target!;
         _target = null;
-        if (target.Task is { } task && _shown.Contains(task))
+        if (target.Task is { } task && Rows.Contains(task))
         {
             List.SelectedItem = task;
             List.ScrollIntoView(task);
@@ -117,7 +128,7 @@ public sealed partial class TasksPage : UserControl
     // המטלה הפתוחה נשארת גם כשהתגית שלה הוחלפה, כדי שלא תיסגר באמצע עריכה
     private IEnumerable<TaskItem> Wanted() => _tag is null ? All() : All().Where(t => t.Tag == _tag || t == _open);
 
-    private IEnumerable<TaskItem> All() => _archive
+    private IEnumerable<TaskItem> All() => _today ? _library.Dated() : _archive
         ? Archived(_library.Board).Where(t => _filter is null || (t.ProjectId ?? "") == _filter).OrderByDescending(t => t.DoneAt)
         : _library.Board.Tasks.Where(t => t.ProjectId == _project?.Id && (Keeps || !t.Done));
 
@@ -125,12 +136,14 @@ public sealed partial class TasksPage : UserControl
     private static IEnumerable<TaskItem> Archived(Board board) =>
         board.Tasks.Where(t => t.Done && !board.Projects.Any(p => p.KeepsDone && p.Id == t.ProjectId));
 
+    private IEnumerable<TaskItem> Rows => _shown.Concat(_soon);
+
     /// <summary>מה שמוצג בארכיון, לריקון.</summary>
     public IReadOnlyList<TaskItem> Shown => [.. _shown];
 
     private void FillFilter()
     {
-        var choices = new List<Project> { new() { Id = "*", Name = Say("archive.all") }, new() { Id = "", Name = Say("app.name") } };
+        var choices = new List<Project> { new() { Id = "*", Name = Say("archive.all") }, new() { Id = "", Name = Say("main.general") } };
         choices.AddRange(_library.Board.Projects.Where(p => !p.KeepsDone));
         _choices = [.. choices.Select(p => p.Name)];
         var chosen = _filter ?? "*";
@@ -197,10 +210,13 @@ public sealed partial class TasksPage : UserControl
     {
         var done = All().Where(t => t.Done).ToList();
         if (done.Count == 0) return;
-        foreach (var task in done) task.Done = false;
-        _library.Remember(() => { foreach (var task in done) task.Done = true; });
+        // התאריך היה של הפעם הקודמת, ובלי זה הפריט היה חוזר כמטלה שעבר זמנה
+        var dates = done.Select(t => t.Due).ToList();
+        foreach (var task in done) (task.Done, task.Due) = (false, null);
+        _library.Remember(() => { for (var i = 0; i < done.Count; i++) (done[i].Done, done[i].Due) = (true, dates[i]); });
         _library.Save();
         Refresh();
+        ShowDate();
     }
 
     /// <summary>מעדכן רק את מה שהשתנה, ולכן הגלילה והבחירה נשארות והאנימציה נוגעת רק בשורה שזזה.</summary>
@@ -217,28 +233,44 @@ public sealed partial class TasksPage : UserControl
         var wanted = Wanted().ToList();
         foreach (var task in wanted)
         {
-            var where = _archive ? _library.Board.Projects.FirstOrDefault(p => p.Id == task.ProjectId)?.Name ?? "" : "";
-            if (task.Where != where) { task.Where = where; task.Changed(); }
+            var where = _archive || _today ? _library.Board.Projects.FirstOrDefault(p => p.Id == task.ProjectId)?.Name ?? "" : "";
+            if ((task.Where, task.InToday) != (where, _today)) { (task.Where, task.InToday) = (where, _today); task.Changed(); }
         }
         var selected = _open;
         _filling = true;
-        for (var i = _shown.Count - 1; i >= 0; i--) if (!wanted.Contains(_shown[i])) _shown.RemoveAt(i);
-        for (var i = 0; i < wanted.Count; i++)
-        {
-            if (i < _shown.Count && _shown[i] == wanted[i]) continue;
-            var at = _shown.IndexOf(wanted[i]);
-            if (at >= 0) _shown.RemoveAt(at);
-            _shown.Insert(i, wanted[i]);
-        }
-        List.SelectedItem = selected is not null && _shown.Contains(selected) ? selected : null;
+        var day = Dates.Today;
+        var soon = _today ? wanted.Where(t => t.Due > day).ToList() : [];
+        if (_today) wanted = wanted.Where(t => t.Due <= day).ToList();
+        // קודם יוצא מה שעבר בין החלקים, כדי שאף מטלה לא תופיע פעמיים
+        Trim(_shown, wanted);
+        Trim(_soon, soon);
+        Match(_shown, wanted);
+        Match(_soon, soon);
+        List.SelectedItem = selected is not null && Rows.Contains(selected) ? selected : null;
         _filling = false;
         if (List.SelectedItem is null) Open(null);
-        Empty.Text = Say(_archive ? "archive.empty" : "main.empty");
-        Empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Text = Say(_archive ? "archive.empty" : _today ? "today.empty" : "main.empty");
+        Empty.Visibility = !Rows.Any() ? Visibility.Visible : Visibility.Collapsed;
         // כשבארכיון יש רק פרויקטים, אין מתחתיהם סינון ומסגרת ריקה
         ListCard.Visibility = _shown.Count == 0 && ArchivedCard.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         if (_archive) FilterBox.Visibility = ListCard.Visibility;
         Glide(places);
+    }
+
+    private static void Trim(Section shown, List<TaskItem> wanted)
+    {
+        for (var i = shown.Count - 1; i >= 0; i--) if (!wanted.Contains(shown[i])) shown.RemoveAt(i);
+    }
+
+    private static void Match(Section shown, List<TaskItem> wanted)
+    {
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            if (i < shown.Count && shown[i] == wanted[i]) continue;
+            var at = shown.IndexOf(wanted[i]);
+            if (at >= 0) shown.RemoveAt(at);
+            shown.Insert(i, wanted[i]);
+        }
     }
 
     /// <summary>המקום של כל שורה על המסך לפני שינוי. ריק: אין מה להנפיש.</summary>
@@ -246,7 +278,7 @@ public sealed partial class TasksPage : UserControl
     {
         var places = new Dictionary<TaskItem, double>();
         if (!List.IsLoaded || !new UISettings().AnimationsEnabled) return places;
-        foreach (var task in _shown)
+        foreach (var task in Rows)
             if (List.ContainerFromItem(task) is ListViewItem row) places[task] = Top(row);
         return places;
     }
@@ -267,7 +299,7 @@ public sealed partial class TasksPage : UserControl
             Storyboard.SetTargetProperty(move, property);
             story.Children.Add(move);
         }
-        foreach (var task in _shown)
+        foreach (var task in Rows)
         {
             if (List.ContainerFromItem(task) is not ListViewItem row) continue;
             if (!places.TryGetValue(task, out var before)) { Animate(row, "Opacity", 0, 1); continue; }
@@ -370,7 +402,7 @@ public sealed partial class TasksPage : UserControl
     {
         var title = NewBox.Text.Trim();
         if (title.Length == 0 || _library.ReadOnly) return;
-        var task = new TaskItem { Title = title, ProjectId = _project?.Id, Tag = _tag ?? "" };
+        var task = new TaskItem { Title = title, ProjectId = _project?.Id, Tag = _tag ?? "", Due = _today ? Dates.Today : null };
         _library.Board.Tasks.Add(task);
         _library.Remember(() => _library.Board.Tasks.Remove(task));
         NewBox.Text = "";
@@ -481,10 +513,41 @@ public sealed partial class TasksPage : UserControl
         var task = (source as ListViewItem)?.Content as TaskItem ?? source?.DataContext as TaskItem;
         if (task is null || source is null) return;
         var menu = Menus.New();
+        // החלונית נפתחת אחרי שהתפריט נסגר, אחרת היא נסגרת יחד איתו
+        if (!_archive) menu.Add("date", !_library.ReadOnly, () => DispatcherQueue.TryEnqueue(() => ChooseDate(List.ContainerFromItem(task) as FrameworkElement ?? List, task)));
         menu.Add("main.delete", !_library.ReadOnly, () => { _library.Delete([task]); Refresh(); });
         args.Handled = true;
         if (args.TryGetPosition(source, out var point)) menu.ShowAt(source, point);
         else menu.ShowAt(source);
+    }
+
+    // ---- תאריך
+
+    private void Date_Click(object sender, RoutedEventArgs args)
+    {
+        if (_open is { } task) ChooseDate(DateButton, task);
+    }
+
+    private void ChooseDate(FrameworkElement at, TaskItem task) => DatePick.Show(at, task.Due, day =>
+    {
+        _library.SetDue(task, day);
+        Refresh();
+        ShowDate();
+    });
+
+    private void ShowDate()
+    {
+        if (_open is null) return;
+        var text = _open.Due is { } day ? Dates.Near(day) : Say("date.none");
+        DateButton.Content = text;
+        AutomationProperties.SetName(DateButton, $"{Say("date")}: {text}");
+    }
+
+    /// <summary>התחלף היום.</summary>
+    public void NewDay()
+    {
+        Refresh();
+        ShowDate();
     }
 
     // ---- הערות
@@ -511,6 +574,7 @@ public sealed partial class TasksPage : UserControl
         _filling = true;
         (TitleBox.Text, NoteBox.Text, TagBox.Text) = (task.Title, task.Note, task.Tag);
         FillProjects();
+        ShowDate();
         _filling = false;
     }
 
@@ -873,6 +937,7 @@ public sealed partial class TasksPage : UserControl
         if (_shell.Asking) return;
         var box = NoteField(_project!.LinkNotes.GetValueOrDefault(path) ?? "");
         AutomationProperties.SetName(box, Say("link.note"));
+        Carets.AtEnd(box);
         var dialog = _shell.NewDialog(Say("link.note"), "", Say("kit.cancel"));
         (dialog.Content, dialog.PrimaryButtonText, dialog.DefaultButton) = (box, Say("save"), ContentDialogButton.Primary);
         if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) SetNote(path, box.Text);
@@ -884,6 +949,7 @@ public sealed partial class TasksPage : UserControl
         var box = new TextBox { PlaceholderText = Say("link.site"), MinWidth = 320 };
         var dialog = _shell.NewDialog(Say("link.site"), "", Say("kit.cancel"));
         var note = NoteField("");
+        Carets.AtEnd(box, note);
         AutomationProperties.SetName(note, Say("link.note"));
         var fields = new StackPanel { Spacing = 8 };
         fields.Children.Add(box);

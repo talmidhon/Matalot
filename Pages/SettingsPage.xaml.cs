@@ -14,6 +14,7 @@ public sealed partial class SettingsPage : UserControl
         (_settings, _applyTheme, _showKeys, _backup, _restore) = (settings, applyTheme, showKeys, backup, restore);
         InitializeComponent();
         Theme.SelectedIndex = (int)settings.Theme;
+        Calendar.SelectedIndex = settings.Gregorian ? 1 : 0;
     }
 
     private void Backup_Click(object sender, RoutedEventArgs args) => _backup();
@@ -21,6 +22,13 @@ public sealed partial class SettingsPage : UserControl
     private void Restore_Click(object sender, RoutedEventArgs args) => _restore((FrameworkElement)sender);
 
     private void Keys_Click(object sender, RoutedEventArgs args) => _showKeys();
+
+    private void Calendar_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (Calendar.SelectedIndex < 0 || _settings.Gregorian == (Calendar.SelectedIndex == 1)) return;
+        Dates.Gregorian = _settings.Gregorian = Calendar.SelectedIndex == 1;
+        Settings.Save(_settings);
+    }
 
     private void Theme_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {

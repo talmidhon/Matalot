@@ -26,6 +26,8 @@ public sealed class Library
     public bool ReadOnly { get; private set; }
     /// <summary>הודעה על קובץ שהיה פגום. נשארת על המסך עד שסוגרים אותה.</summary>
     public string? Damaged { get; }
+    /// <summary>נקרא אחרי כל שמירה.</summary>
+    public Action? Saved { get; set; }
     public bool Pending => _later.IsEnabled;
 
     // ---- נעילה
@@ -115,6 +117,7 @@ public sealed class Library
         var saved = TaskStore.Save(Snapshot());
         if (saved) { if (Damaged is null || _shell.Problem.Title != Damaged) _shell.Problem.IsOpen = false; }
         else _shell.ShowProblem(Say("main.save.failed"));
+        Saved?.Invoke();
         return saved;
     }
 
@@ -173,6 +176,25 @@ public sealed class Library
         show();
         // אחרי עדכון המסך: יציאה מפרויקט נעול מוחקת את הפעולות שאפשר לבטל
         Remember(() => { project.Archived = !archived; show(); });
+    }
+
+    /// <summary>המטלות שיש להן תאריך, לפי הסדר. בלי מה שהושלם, ובלי פרויקטים נעולים ופרויקטים שבארכיון.</summary>
+    public IEnumerable<TaskItem> Dated()
+    {
+        var hidden = Board.Projects.Where(p => p.Lock is not null || p.Archived).Select(p => p.Id).ToHashSet();
+        return Board.Tasks.Where(t => t.Due is not null && !t.Done && (t.ProjectId is null || !hidden.Contains(t.ProjectId))).OrderBy(t => t.Due);
+    }
+
+    /// <summary>גם מטלה שהושלמה נספרת, כדי שהדף "היום" לא ייעלם מהתפריט ברגע שסיימו הכול.</summary>
+    public bool UsesDates => Board.Tasks.Any(t => t.Due is not null && !Board.Projects.Any(p => p.Id == t.ProjectId && p.Lock is not null));
+
+    public void SetDue(TaskItem task, DateOnly? due)
+    {
+        var before = task.Due;
+        if (ReadOnly || due == before) return;
+        task.Due = due;
+        Remember(() => task.Due = before);
+        Save();
     }
 
     public void SetDone(TaskItem task, bool done)

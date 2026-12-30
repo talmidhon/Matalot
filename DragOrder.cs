@@ -27,8 +27,11 @@ internal sealed class DragOrder
     private int _from, _to;
     private double _start;
     private bool _pressed, _dragging, _settling;
+    // המהירות של כל שורה, כדי שתאיץ ותאט ולא תזנק. קבוצה עוברת מרחק גדול, ובלי זה רואים קפיצה
+    private double[] _speeds = [];
+    private readonly System.Diagnostics.Stopwatch _clock = new();
     // נבדק פעם אחת בגרירה, כי הבדיקה עצמה איטית
-    private double _ease;
+    private bool _animated;
 
     /// <summary>space: מה שהמיקומים נמדדים מולו. find: השורה והקבוצה שלה, או null כשהאלמנט אינו שורה.</summary>
     public DragOrder(UIElement host, Func<FrameworkElement> space, Func<FrameworkElement, (IReadOnlyList<FrameworkElement>, int)?> find, Action<int, int> move)
@@ -93,7 +96,9 @@ internal sealed class DragOrder
             // RenderTransform ולא Translation: על שורה של ListView ההזזה של Composition נכשלת
             _shifts = _blocks.Select(b => b.Select(i => { var shift = new TranslateTransform(); i.RenderTransform = shift; return shift; }).ToArray()).ToArray();
             _targets = new double[_items.Count];
-            _ease = new UISettings().AnimationsEnabled ? .22 : 1;
+            _speeds = new double[_items.Count];
+            _animated = new UISettings().AnimationsEnabled;
+            _clock.Restart();
             foreach (var part in _blocks[_from]) { Canvas.SetZIndex(part, 1); Lift(part, true); }
             CompositionTarget.Rendering += Frame;
             Started?.Invoke(row);
@@ -146,12 +151,22 @@ internal sealed class DragOrder
     // בכל פריים כל שורה מתקרבת ליעד שלה
     private void Frame(object? sender, object args)
     {
+        // קפיץ בלי תנודות, לפי הזמן שעבר ולא לפי מספר הפריימים. כל מרחק נגמר באותו זמן, כרבע שנייה
+        const double pull = 26;
+        var time = Math.Min(_clock.Elapsed.TotalSeconds, .05);
+        _clock.Restart();
+        var decay = Math.Exp(-pull * time);
         var moving = false;
         for (var i = 0; i < _shifts.Length; i++)
         {
-            var left = _targets[i] - _shifts[i][0].Y;
-            if (Math.Abs(left) < .5) Shift(i, _targets[i]);
-            else { Shift(i, _shifts[i][0].Y + left * _ease); moving = true; }
+            // הנגררת צמודה לעכבר, וזזה לבד רק אחרי השחרור
+            if (i == _from && !_settling) continue;
+            var off = _shifts[i][0].Y - _targets[i];
+            if (!_animated || Math.Abs(off) < .5 && Math.Abs(_speeds[i]) < 30) { _speeds[i] = 0; Shift(i, _targets[i]); continue; }
+            var push = (_speeds[i] + pull * off) * time;
+            _speeds[i] = (_speeds[i] - pull * push) * decay;
+            Shift(i, _targets[i] + (off + push) * decay);
+            moving = true;
         }
         if (!_settling || moving) return;
         var (from, to) = (_from, _to);

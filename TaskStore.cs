@@ -43,7 +43,7 @@ public static class TaskStore
             foreach (var (day, path) in DailyCopies())
             {
                 if (Read(path) is not { } board) continue;
-                problem = Say("main.recovered", ("date", HebrewDate.Text(day)));
+                problem = Say("main.recovered", ("date", Dates.Text(day)));
                 return board;
             }
             problem = Say("main.damaged");

@@ -11,6 +11,14 @@
         <RadioButton Content="{kit:Word Key=settings.theme.dark}"/>
       </RadioButtons>
     </Grid>
+    <Grid ColumnSpacing="16">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Text="{kit:Word Key=settings.dates}" VerticalAlignment="Center"/>
+      <RadioButtons x:Name="Calendar" Grid.Column="1" MaxColumns="2" SelectionChanged="Calendar_SelectionChanged">
+        <RadioButton Content="{kit:Word Key=settings.dates.hebrew}"/>
+        <RadioButton Content="{kit:Word Key=settings.dates.gregorian}"/>
+      </RadioButtons>
+    </Grid>
     <MenuFlyoutSeparator/>
     <Grid ColumnSpacing="16">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

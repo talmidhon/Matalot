@@ -24,6 +24,9 @@ public sealed partial class MainWindow : Window
     // חלון שלא בשימוש חמש דקות נועל את מה שפתוח
     private readonly DispatcherTimer _away = new() { Interval = TimeSpan.FromMinutes(5) };
     private bool _updating;
+    // "היום" ו"מחר" מתחלפים בחצות גם כשהתוכנה פתוחה
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(30) };
+    private DateOnly _today = Dates.Today;
     private Inbox? _inbox;
     // כמה קבצים שמגיעים יחד נקלטים בפעם אחת, ובזמן שחלון פתוח הקליטה מחכה
     private readonly DispatcherTimer _arrived = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -38,11 +41,14 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ApplyTheme();
         Shell.Attach(this, this, Say("kit.version", ("version", AppInfo.DisplayVersion)));
+        Dates.Gregorian = _settings.Gregorian;
         _library = new(Shell);
         _options = new(_settings, ApplyTheme, () => _ = ShowKeysAsync(), () => _ = BackupAsync(), ShowRestore);
         NewProjectItem.IsEnabled = !_library.ReadOnly;
         Nav.IsPaneOpen = !_settings.PaneClosed;
         SyncMenu();
+        ShowToday();
+        _library.Saved = ShowToday;
         // מיד כשהתפריט מתחיל להצטמצם או להיפתח, ולא רק בסוף התנועה
         Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => ShowGroups(Target(Nav.SelectedItem) as Project));
         _ready = true;
@@ -50,6 +56,7 @@ public sealed partial class MainWindow : Window
         {
             if (Shown is { } project && !_library.ReadOnly) _ = RenameAsync(project);
         };
+        Carets.AtEnd(SearchBox);
         AddShortcuts();
         if (!_library.ReadOnly) _ = new DragOrder(Nav, () => Nav, PressedRow, MoveRow)
         {
@@ -73,14 +80,17 @@ public sealed partial class MainWindow : Window
                 ShowGroups(_chosen as Project);
             },
         };
-        Nav.SelectedItem = TasksItem;
+        Nav.SelectedItem = LastList();
         if (_library.ReadOnly) Shell.ShowProblem(Say("main.load.failed"));
         else if (_library.Damaged is { } damaged) Shell.ShowProblem(damaged);
         Closed += (_, _) =>
         {
+            _clock.Stop();
             _inbox?.Dispose();
             _library.Close();
         };
+        _clock.Tick += (_, _) => CheckDay();
+        _clock.Start();
         _arrived.Tick += (_, _) => TakeIn();
         _away.Tick += (_, _) =>
         {
@@ -92,6 +102,8 @@ public sealed partial class MainWindow : Window
         Activated += (_, args) =>
         {
             _away.Stop();
+            // אחרי מצב שינה, בלי לחכות לשעון
+            CheckDay();
             if (args.WindowActivationState == WindowActivationState.Deactivated) _away.Start();
         };
         Shell.Loaded += OnLoaded;
@@ -101,8 +113,18 @@ public sealed partial class MainWindow : Window
     {
         Shell.Loaded -= OnLoaded;
         DispatcherQueue.TryEnqueue(() => _page?.FocusNew());
+        // בתפריט ארוך השורה יכולה להיות מתחת למה שרואים
+        if (Shown is not null) (Nav.SelectedItem as NavigationViewItem)?.StartBringIntoView();
         _ = Shell.CheckUpdateAsync();
         WatchInbox();
+    }
+
+    private void CheckDay()
+    {
+        if (_today == Dates.Today) return;
+        _today = Dates.Today;
+        foreach (var task in _library.Board.Tasks) if (task.Due is not null) task.Changed();
+        _page?.NewDay();
     }
 
     // ---- שינויים מבחוץ (ראו Inbox)
@@ -145,7 +167,31 @@ public sealed partial class MainWindow : Window
 
     // ---- דפים
 
-    /// <summary>הפרויקט שעל המסך. null: המטלות, הארכיון או ההגדרות.</summary>
+    /// <summary>מי שלא משתמש בתאריכים לא רואה את הדף. כשהוא פתוח הוא נשאר גם אם התרוקן.</summary>
+    private void ShowToday()
+    {
+        var show = ReferenceEquals(Nav.SelectedItem, TodayItem) || _library.UsesDates ? Visibility.Visible : Visibility.Collapsed;
+        if (TodayItem.Visibility != show) TodayItem.Visibility = show;
+    }
+
+    /// <summary>הרשימה שהייתה פתוחה בפעם הקודמת, או המטלות הכלליות אם היא כבר לא בתפריט.</summary>
+    private NavigationViewItem LastList()
+    {
+        if (_settings.LastList == AppSettings.Today && _library.UsesDates) return TodayItem;
+        return MenuRows().FirstOrDefault(i => i.Tag is Project p && p.Id == _settings.LastList) ?? TasksItem;
+    }
+
+    // הארכיון וההגדרות אינם רשימה, ולא נזכרים
+    private void RememberList(object item)
+    {
+        if (_library.ReadOnly || ReferenceEquals(item, SettingsItem) || ReferenceEquals(item, ArchiveItem)) return;
+        var list = Target(item) is Project project ? project.Id : ReferenceEquals(item, TodayItem) ? AppSettings.Today : "";
+        if (_settings.LastList == list) return;
+        _settings.LastList = list;
+        Settings.Save(_settings);
+    }
+
+    /// <summary>הפרויקט שעל המסך. null: היום, המטלות, הארכיון או ההגדרות.</summary>
     private Project? Shown => _fromArchive ?? (Nav.SelectedItem as NavigationViewItem)?.Tag as Project;
 
     private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -157,16 +203,19 @@ public sealed partial class MainWindow : Window
         // יציאה מפרויקט נעול נועלת אותו
         _library.LockOpen(Target(args.SelectedItem) as Project);
         ShowGroups(Target(args.SelectedItem) as Project);
+        ShowToday();
         // בזמן חיפוש אין בחירה בתפריט, והדף שלו מוצג ב-Search_TextChanged
         if (args.SelectedItem is null) return;
         // חזרה לשורה שממנה יצא החיפוש: בעיני התפריט הפס שלה מעולם לא ירד
         if (ReferenceEquals(Target(args.SelectedItem), _beforeSearch.Item)) StopMark(null, args.SelectedItem);
         _beforeSearch = default;
         EndSearch();
+        RememberList(args.SelectedItem);
         if (ReferenceEquals(args.SelectedItem, SettingsItem)) Shell.ShowPage(Say("settings"), _options, settings: true);
         else if (ReferenceEquals(args.SelectedItem, ArchiveItem)) ShowArchive();
         else if (args.SelectedItem is NavigationViewItem { Tag: Project project }) ShowTasks(project.Name, project);
-        else ShowTasks(Say("app.name"), null);
+        else if (ReferenceEquals(args.SelectedItem, TodayItem)) ShowTasks(Say("date.today"), null, true);
+        else ShowTasks(Say("main.general"), null);
     }
 
     // ---- חיפוש
@@ -237,7 +286,7 @@ public sealed partial class MainWindow : Window
     }
 
     // דף חדש בכל מעבר, כדי שיעלה באנימציה של המסך המשותף
-    private void ShowTasks(string title, Project? project)
+    private void ShowTasks(string title, Project? project, bool today = false)
     {
         if (project is not null && _library.IsLocked(project))
         {
@@ -245,7 +294,7 @@ public sealed partial class MainWindow : Window
             Shell.ShowPage(title, new LockPage(Shell, _library, project, () => ShowTasks(project.Name, project), !_leaving));
             return;
         }
-        _page = new(Shell, _library, project, false, Handle);
+        _page = new(Shell, _library, project, false, Handle, today);
         // הסמן מוכן לכתיבה מיד. אחרי הטעינה, כדי שהתפריט לא ייקח אותו חזרה
         var page = _page;
         if (!_leaving) page.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, page.FocusNew);
@@ -314,7 +363,11 @@ public sealed partial class MainWindow : Window
         _library.SetLock(project, salt, key, wrap);
         ShowIcon(project);
         if (Shown == project) ShowTasks(project.Name, project);
-        else _library.LockOpen();
+        else
+        {
+            _library.LockOpen();
+            _page?.Refresh();
+        }
     }
 
     /// <summary>לפני פעולה על פרויקט נעול מבקשים את הסיסמה. false כשהמשתמש ביטל או טעה.</summary>
@@ -381,6 +434,7 @@ public sealed partial class MainWindow : Window
         _library.RemoveLock(project);
         ShowIcon(project);
         if (Shown == project) ShowTasks(project.Name, project);
+        else _page?.Refresh();
     }
 
     private static string Glyph(Project project) => project.Lock is not null ? "\uE72E" : project.Recurring ? "\uE8EE" : "\uE8B7";
@@ -397,6 +451,7 @@ public sealed partial class MainWindow : Window
     private void ArchiveProject(Project project)
     {
         _library.SetArchived(project, true, SyncMenu);
+        _page?.Refresh();
         _page?.FillProjects();
     }
 
@@ -454,6 +509,7 @@ public sealed partial class MainWindow : Window
             SearchBox.Focus(FocusState.Keyboard);
         });
         Key(VirtualKey.N, ctrl | VirtualKeyModifiers.Shift, () => { if (!_library.ReadOnly) _ = NewProjectAsync(); });
+        Key(VirtualKey.T, ctrl, () => Nav.SelectedItem = TodayItem);
         Key(VirtualKey.E, ctrl, () => { if (_fromArchive is not null) ShowArchive(); else Nav.SelectedItem = ArchiveItem; });
         var undo = new KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = ctrl };
         undo.Invoked += (_, args) => args.Handled = Undo();
@@ -466,7 +522,7 @@ public sealed partial class MainWindow : Window
         // 188 הוא מקש הפסיק
         Key((VirtualKey)188, ctrl, () => Nav.SelectedItem = SettingsItem);
         Key(VirtualKey.F1, VirtualKeyModifiers.None, () => _ = ShowKeysAsync());
-        // Ctrl+1 המטלות, ואחריהן הפרויקטים לפי הסדר
+        // Ctrl+1 המטלות, ואחריהן הפרויקטים לפי הסדר. ל"היום" קיצור משלו, כי הוא לא תמיד בתפריט והמספרים היו זזים
         for (var i = 0; i < 9; i++)
         {
             var at = i;
@@ -590,6 +646,7 @@ public sealed partial class MainWindow : Window
     {
         if (Shell.Asking) return null;
         var box = new TextBox { Text = current, PlaceholderText = Say("name"), MinWidth = 320, MaxLength = 80 };
+        Carets.AtEnd(box);
         var dialog = Shell.NewDialog(title, "", Say("kit.cancel"));
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(box);
@@ -618,6 +675,8 @@ public sealed partial class MainWindow : Window
         _library.Save();
         if (ItemOf(project) is { } item) item.Content = name;
         if (Shown == project) Shell.Title = name;
+        // השם מופיע ליד המטלות בדף "היום" ובארכיון
+        else _page?.Refresh();
     }
 
     private void SetSelectable(bool selectable)
@@ -693,7 +752,7 @@ public sealed partial class MainWindow : Window
         var menu = Menus.New();
         foreach (var (day, path) in copies)
         {
-            var item = new MenuFlyoutItem { Text = HebrewDate.WithWeekday(day) };
+            var item = new MenuFlyoutItem { Text = Dates.WithWeekday(day) };
             item.Click += (_, _) => _ = RestoreAsync(path);
             menu.Items.Add(item);
         }

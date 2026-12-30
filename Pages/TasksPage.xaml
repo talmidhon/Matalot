@@ -1,5 +1,24 @@
 <UserControl x:Class="Matalot.Pages.TasksPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Matalot" xmlns:kit="using:Talmidhon.Kit">
-  <!-- רשימה אחת: פרויקט, המטלות שבלי פרויקט, או הארכיון. ליד הרשימה נפתחות ההערות של המטלה שנבחרה. -->
+  <!-- רשימה אחת: פרויקט, המטלות שבלי פרויקט, "היום", או הארכיון. ליד הרשימה נפתחות ההערות של המטלה שנבחרה. -->
+  <UserControl.Resources>
+    <!-- הכותרות בדף "היום". לחלק הראשון אין כותרת, כי היא כבר בראש הדף -->
+    <GroupStyle x:Key="Sections" HidesIfEmpty="True">
+      <GroupStyle.HeaderTemplate>
+        <DataTemplate x:DataType="local:Section">
+          <TextBlock Text="{x:Bind Name}" Visibility="{x:Bind HeaderPart}" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="12,16,12,8"/>
+        </DataTemplate>
+      </GroupStyle.HeaderTemplate>
+      <GroupStyle.HeaderContainerStyle>
+        <Style TargetType="ListViewHeaderItem">
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewHeaderItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+          <Setter Property="MinHeight" Value="0"/>
+          <Setter Property="Margin" Value="0"/>
+          <Setter Property="Padding" Value="0"/>
+          <Setter Property="IsTabStop" Value="False"/>
+        </Style>
+      </GroupStyle.HeaderContainerStyle>
+    </GroupStyle>
+  </UserControl.Resources>
   <Grid x:Name="Page" ColumnSpacing="12">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 
@@ -39,6 +58,7 @@
           <ListView x:Name="List" SelectionMode="Single" SelectionChanged="List_SelectionChanged">
             <!-- בלי האנימציות המובנות: הן מעלימות לרגע את כל השורות. התנועה ב-Refresh -->
             <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+            <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel AreStickyGroupHeadersEnabled="False"/></ItemsPanelTemplate></ListView.ItemsPanel>
             <ListView.ItemContainerStyle>
               <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -47,14 +67,15 @@
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
               <DataTemplate x:DataType="local:TaskItem">
-                <Grid ColumnSpacing="12" Background="Transparent" Padding="0,4" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid Background="Transparent" Padding="0,4" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <CheckBox MinWidth="0" Padding="0" VerticalAlignment="Center" IsChecked="{x:Bind Done, Mode=OneWay}" Tag="{x:Bind}" Click="Done_Click" AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"/>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Opacity="{x:Bind Fade, Mode=OneWay}">
+                  <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="{x:Bind Fade, Mode=OneWay}">
                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap" TextDecorations="{x:Bind Lines, Mode=OneWay}"/>
                     <TextBlock Text="{x:Bind Detail, Mode=OneWay}" Visibility="{x:Bind DetailPart, Mode=OneWay}" Style="{StaticResource SecondaryCaptionStyle}" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
-                  <Border Grid.Column="2" VerticalAlignment="Center" Padding="8,2" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="{x:Bind Fade, Mode=OneWay}" Visibility="{x:Bind TagPart, Mode=OneWay}">
+                  <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Text="{x:Bind DueText, Mode=OneWay}" Visibility="{x:Bind DuePart, Mode=OneWay}" Style="{StaticResource SecondaryCaptionStyle}" TextWrapping="NoWrap"/>
+                  <Border Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center" Padding="8,2" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="{x:Bind Fade, Mode=OneWay}" Visibility="{x:Bind TagPart, Mode=OneWay}">
                     <TextBlock Text="{x:Bind Tag, Mode=OneWay}" Style="{StaticResource SecondaryCaptionStyle}" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                   </Border>
                 </Grid>
@@ -73,11 +94,15 @@
         <Button Style="{StaticResource QuietIconButtonStyle}" HorizontalAlignment="Right" Click="Close_Click" ToolTipService.ToolTip="{kit:Word Key=kit.close}" AutomationProperties.Name="{kit:Word Key=kit.close}"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
 
         <Grid x:Name="TaskPanel" Grid.Row="1" RowSpacing="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBox x:Name="TitleBox" TextWrapping="Wrap" MaxLength="500" AutomationProperties.Name="{kit:Word Key=main.title}" TextChanged="Title_TextChanged" LostFocus="Title_LostFocus"/>
           <TextBox x:Name="NoteBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="{kit:Word Key=main.note}" AutomationProperties.Name="{kit:Word Key=main.note}" TextChanged="Note_TextChanged"/>
-          <AutoSuggestBox x:Name="TagBox" Grid.Row="2" Header="{kit:Word Key=tag}" TextChanged="Tag_TextChanged" GotFocus="Tag_GotFocus" LostFocus="Tag_LostFocus" QuerySubmitted="Tag_QuerySubmitted"/>
-          <ComboBox x:Name="ProjectBox" Grid.Row="3" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
+          <StackPanel x:Name="DatePart" Grid.Row="2" Spacing="8">
+            <TextBlock Text="{kit:Word Key=date}"/>
+            <DropDownButton x:Name="DateButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="Date_Click"/>
+          </StackPanel>
+          <AutoSuggestBox x:Name="TagBox" Grid.Row="3" Header="{kit:Word Key=tag}" TextChanged="Tag_TextChanged" GotFocus="Tag_GotFocus" LostFocus="Tag_LostFocus" QuerySubmitted="Tag_QuerySubmitted"/>
+          <ComboBox x:Name="ProjectBox" Grid.Row="4" HorizontalAlignment="Stretch" DisplayMemberPath="Name" Header="{kit:Word Key=project}" SelectionChanged="Project_SelectionChanged"/>
         </Grid>
 
       </Grid>

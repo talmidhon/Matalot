@@ -1090,15 +1090,25 @@ public sealed partial class TasksPage : UserControl
         var dialog = _shell.NewDialog("", "", Say("kit.close"));
         (dialog.Title, dialog.Content, dialog.PrimaryButtonText) = (null, picture, Say("picture.open"));
         (dialog.Resources["ContentDialogMaxWidth"], dialog.Resources["ContentDialogMaxHeight"]) = (room.Width - 48, room.Height - 48);
-        dialog.Opened += (_, _) => CloseOutside(dialog);
+        CloseOutside(dialog, picture);
         if (await _shell.AskAsync(dialog) == ContentDialogResult.Primary) OpenLink(path);
     }
 
-    /// <summary>לחיצה על הרקע הכהה שסביב החלון סוגרת אותו. הרקע הוא חלון קופץ נפרד.</summary>
-    private static void CloseOutside(ContentDialog dialog)
+    /// <summary>לחיצה מחוץ לתמונה סוגרת אותה, חוץ מלחיצה על הכפתורים. הרקע הכהה עצמו לא מקבל לחיצות, ולכן השטח השקוף של החלון קולט אותן.</summary>
+    private static void CloseOutside(ContentDialog dialog, Image picture)
     {
-        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(dialog.XamlRoot))
-            if (popup.Child is Microsoft.UI.Xaml.Shapes.Rectangle back) back.Tapped += (_, _) => dialog.Hide();
+        // ב-Opened השטח הזה עוד לא נבנה. לא LayoutRoot שבתוכו, כי את הרקע שלו החלון מאפס
+        picture.Loaded += (_, _) =>
+        {
+            for (DependencyObject? at = picture; at is not null; at = VisualTreeHelper.GetParent(at))
+                if (at is Border { Name: "Container" } all) all.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        };
+        dialog.Tapped += (_, args) =>
+        {
+            for (var at = args.OriginalSource as DependencyObject; at is not null && at != dialog; at = VisualTreeHelper.GetParent(at))
+                if (at == picture || at is ButtonBase) return;
+            dialog.Hide();
+        };
     }
 
     private void Picture_Click(object sender, RoutedEventArgs args)

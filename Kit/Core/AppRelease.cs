@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Talmidhon.Kit;
 
@@ -30,6 +31,9 @@ public sealed record AppRelease(
     internal static string? Localized(string? hebrew, IReadOnlyDictionary<string, string?>? others, string language) =>
         others is not null && others.TryGetValue(language, out var own) && !string.IsNullOrWhiteSpace(own) ? own : hebrew;
 
+    /// <summary>בקובץ כל שורה מתחילה בכוכבית, כמו ב-GitHub ובפורום. על המסך: נקודה.</summary>
+    private static string? Bullets(string? text) => text is null ? null : Regex.Replace(text, @"^[ \t]*[*-][ \t]+", "• ", RegexOptions.Multiline);
+
     /// <summary>כל מה שהתחדש מאז הגרסה המותקנת, מהחדש לישן. null כשאין היסטוריה.</summary>
     private string? NotesSince(Version installed, Texts texts)
     {
@@ -53,7 +57,7 @@ public sealed record AppRelease(
         {
             Title = Fill(rule?.Title, Title),
             Message = Fill(rule?.Message, Message),
-            WhatsNew = Fill(rule?.WhatsNew, NotesSince(installed, texts) ?? Localized(WhatsNew, WhatsNewI18n, texts.Language)),
+            WhatsNew = Bullets(Fill(rule?.WhatsNew, NotesSince(installed, texts) ?? Localized(WhatsNew, WhatsNewI18n, texts.Language))),
             ButtonText = Fill(rule?.ButtonText, ButtonText),
             ButtonUrl = Fill(rule?.ButtonUrl, ButtonUrl),
             Critical = rule?.Critical ?? Critical

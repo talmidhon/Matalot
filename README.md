@@ -87,7 +87,7 @@
 
 ```powershell
 dotnet publish Matalot.csproj -c Release -r win-x64 --self-contained -o publish
-ISCC /DAppVersion=2.1.1.1 installer.iss
+ISCC /DAppVersion=2.1.1.2 installer.iss
 ```
 
 </details>

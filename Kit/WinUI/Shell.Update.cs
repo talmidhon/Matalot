@@ -74,8 +74,32 @@ public sealed partial class Shell
         catch (Exception ex) { _host.Log.Write("פרטי העדכון לא ידועים", ex); }
     }
 
-    private async void WhatsNew_Click(object sender, RoutedEventArgs args) =>
-        await AskAsync(NewDialog(Say("kit.update.whatsNew"), _offer?.WhatsNew ?? "", Say("kit.close")));
+    private async void WhatsNew_Click(object sender, RoutedEventArgs args)
+    {
+        var dialog = NewDialog(Say("kit.update.whatsNew"), "", Say("kit.close"));
+        dialog.Content = new ScrollViewer { Content = Notes(_offer?.WhatsNew ?? "") };
+        await AskAsync(dialog);
+    }
+
+    /// <summary>רשימת תבליטים כמו ב-GitHub: שורה ארוכה ממשיכה מתחת לטקסט ולא מתחת לנקודה.</summary>
+    private static StackPanel Notes(string text)
+    {
+        var list = new StackPanel { Spacing = 6 };
+        foreach (var line in text.Split('\n'))
+        {
+            var bullet = line.StartsWith("• ", StringComparison.Ordinal);
+            var words = new TextBlock { Text = (bullet ? line[2..] : line).TrimEnd(), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+            if (!bullet) { list.Children.Add(words); continue; }
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new());
+            Grid.SetColumn(words, 1);
+            row.Children.Add(new TextBlock { Text = "•" });
+            row.Children.Add(words);
+            list.Children.Add(row);
+        }
+        return list;
+    }
 
     private async void Update_Click(object sender, RoutedEventArgs args) => await InstallAsync();
 

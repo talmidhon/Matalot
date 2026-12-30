@@ -2,10 +2,11 @@
 # בניית קובץ העדכון. פונקציות בלי רשת, כדי שאפשר יהיה לבדוק אותן.
 
 # הסעיף "מה חדש" מתיאור הגרסה, שורה לכל חידוש.
+# כל שורה מתחילה בכוכבית, גם בהודעת העדכון שבתוך התוכנה
 function Get-Notes([string]$Body, [string]$Heading) {
   $found = [regex]::Match($Body, "(?msi)^##\s*$Heading[ \t]*\r?\n(.*?)(?=^##\s|^</?div|\z)")
   if (-not $found.Success) { return '' }
-  (($found.Groups[1].Value -split '\r?\n' | ForEach-Object { $_.Trim() -replace '^[-*]\s*', '' } | Where-Object { $_ }) -join "`n")
+  (($found.Groups[1].Value -split '\r?\n' | ForEach-Object { $_.Trim() -replace '^[-*]\s*', '' } | Where-Object { $_ } | ForEach-Object { "* $_" }) -join "`n")
 }
 
 # v1.2.3 היא גרסה לכולם, ו-v1.2.3.7 היא גרסת ניסיון שרק מי שהצטרף מקבל.
